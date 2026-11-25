@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/*! Chromagentic 0.3.0 | Apache-2.0 | https://github.com/NateBaldwinDesign/Chromagentic
+/*! Chromagentic 0.4.0-alpha.0 | Apache-2.0 | https://github.com/NateBaldwinDesign/Chromagentic
  * Includes colorjs.io (MIT, Lea Verou and Chris Lilley) and code adapted from Adobe Spectrum Studio (Apache-2.0). See NOTICE. */
 
 // src/cli/run.ts
@@ -5894,7 +5894,7 @@ run(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
   cwd: process.cwd(),
-  version: "0.3.0",
+  version: "0.4.0-alpha.0",
   stdin: async () => {
     const chunks = [];
     for await (const chunk of process.stdin) chunks.push(chunk);

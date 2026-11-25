@@ -47,7 +47,7 @@ This works for most agents (GitHub Copilot, Claude Code, Cursor, Codex, Gemini, 
 | GitHub Copilot CLI | `copilot plugin install NateBaldwinDesign/Chromagentic` | `copilot plugin update chromagentic` | `copilot plugin uninstall chromagentic` |
 | Claude Code | `/plugin marketplace add NateBaldwinDesign/Chromagentic`, then `/plugin install chromagentic@chromagentic` | `/plugin marketplace update chromagentic` | `/plugin uninstall chromagentic` |
 
-To stay on one release, pin it: `gh skill install NateBaldwinDesign/Chromagentic chromagentic@v0.3.0`.
+To stay on one release, pin it: `gh skill install NateBaldwinDesign/Chromagentic chromagentic@v0.4.0-alpha.0`.
 
 If your project already lists `chromagentic` as an npm dev dependency, `npx skills experimental_sync -y` links the skill from `node_modules` (experimental).
 
@@ -74,7 +74,7 @@ Write a settings file, for example `chromagentic.theme.json`:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v0.3.0/skills/chromagentic/assets/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v0.4.0-alpha.0/skills/chromagentic/assets/theme.schema.json",
   "colors": { "brand": "#0265dc" },
   "modes": {
     "light": { "backgroundLightness": 1 },

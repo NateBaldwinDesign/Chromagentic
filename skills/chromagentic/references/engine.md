@@ -23,7 +23,7 @@ Keep the settings in `chromagentic.theme.json` at the project root. Only `colors
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v0.3.0/skills/chromagentic/assets/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v0.4.0-alpha.0/skills/chromagentic/assets/theme.schema.json",
   "colors": {
     "brand": "#ff5a00",
     "slate": ["#f4f6f8", "#5b6672", "#1b2027"]

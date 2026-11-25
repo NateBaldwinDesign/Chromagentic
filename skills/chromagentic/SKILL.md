@@ -4,7 +4,7 @@ description: Generates accessible, perceptually balanced UI colors with a bundle
 license: Apache-2.0
 compatibility: Requires Node.js 22+
 metadata:
-  version: "0.3.0"
+  version: "0.4.0-alpha.0"
 ---
 
 # Chromagentic
