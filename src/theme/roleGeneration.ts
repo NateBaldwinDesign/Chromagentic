@@ -299,11 +299,11 @@ export function generateRoles(roles: NormalizedRole[], ctx: RoleContext): RoleRe
   // Even spacing: snap roles to equal lightness steps from the background.
   const spaced = generated.filter((r) => !r.base && r.kind !== "on" && r.kind !== "tint" && !subtle.has(r.name) && r.name in distances);
   if (ctx.spacing !== false && spaced.length > 0) {
-    const result = snapToSteps(
-      spaced.map((r) => ({ id: r.name, distance: distances[r.name], floor: scale.distanceFor(floorOf(r)) })),
-      scale.maxDistance,
-      typeof ctx.spacing === "number" ? ctx.spacing : undefined,
-    );
+    const item = (r: NormalizedRole) => ({ id: r.name, distance: distances[r.name], floor: scale.distanceFor(floorOf(r)) });
+    // Text levels get their own ladder, so a link or accent never pushes a text level up a rung
+    // and squeezes the levels above it together.
+    const groups = [spaced.filter((r) => r.kind === "text"), spaced.filter((r) => r.kind !== "text")].filter((g) => g.length > 0);
+    const result = snapToSteps(groups.map((g) => g.map(item)), scale.maxDistance, typeof ctx.spacing === "number" ? ctx.spacing : undefined);
     step = result.step;
     Object.assign(distances, result.distances);
     for (const accent of accents.filter((a) => !subtle.has(a.name))) {

@@ -12,7 +12,8 @@ import { feedbackColors } from "../theme/feedbackColors";
 import { checkCvd, MIN_FEEDBACK_DELTA_E } from "../theme/feedbackHues";
 import { AnalyzeError, analyzeColors, type AnalyzeInput, type AnalyzeOutput, type Finding } from "../analyze/analyze";
 import { convertTheme, VISIBLE_DRIFT, type ConvertInput, type ConvertOutput } from "../analyze/convert";
-import { BACKGROUND, readProjectColors } from "../analyze/read";
+import { readProjectColors } from "../analyze/read";
+import { findBackgroundName } from "../analyze/background";
 import { generatePalette, PALETTE_KINDS, PaletteError, type PaletteInput, type PaletteOutput } from "../palettes/palette";
 import { minimumFor, NEED_USES, safeFor } from "../theme/needs";
 
@@ -39,6 +40,9 @@ export interface OperationResult<T> {
 }
 
 export const FORMATS = ["css", "tailwind", "dtcg", "json"] as const;
+
+/** The largest settings or project file the CLI and MCP server read (5 MB). Real color files are far smaller. */
+export const MAX_INPUT_CHARS = 5_000_000;
 export type Format = (typeof FORMATS)[number];
 
 export const toIssue = ({ level, code, mode, colors, message }: ThemeIssue): Issue => ({ level, code, mode, colors, message });
@@ -195,14 +199,16 @@ export function cvdCheck(input: { colors: Record<string, string>; min?: number }
   };
 }
 
-const analyzeErrors = <T>(fn: () => T): T => {
-  try {
-    return readColors(fn);
-  } catch (error) {
-    if (error instanceof AnalyzeError) throw new OperationError(error.message);
-    throw error;
-  }
-};
+const analyzeErrors = <T>(fn: () => T): T =>
+  readColors(() => {
+    try {
+      return fn();
+    } catch (error) {
+      // Analyze messages already say what went wrong, so they skip the bad-color prefix.
+      if (error instanceof AnalyzeError) throw new OperationError(error.message);
+      throw error;
+    }
+  });
 
 const findingIssues = (findings: Finding[]): Issue[] =>
   findings.map(({ level, code, mode, colors, message }) => ({ level, code, mode, colors, message }));
@@ -304,7 +310,7 @@ export function checkPairs(input: { pairs: PairInput[]; formula?: string } & Pro
   const modes: [string | undefined, Record<string, string>][] = Object.keys(read.modes).length
     ? Object.entries(read.modes).map(([name, mode]) => {
         const colors = mode.colors as Record<string, string>;
-        const page = mode.background ?? Object.keys(colors).find((n) => BACKGROUND.test(n));
+        const page = mode.background ?? findBackgroundName(Object.keys(colors));
         return [name, { ...(page && { "": page }), ...colors }];
       })
     : [[undefined, {}]];

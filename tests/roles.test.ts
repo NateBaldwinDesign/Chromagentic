@@ -22,7 +22,7 @@ describe("role names", () => {
     expect(["text-subtle", "icon", "border-strong", "focus-ring", "error-background", "warning", "text-on-accent", "link"].map(inferKind)).toEqual([
       "text", "icon", "border", "border", "tint", "feedback", "on", "accent",
     ]);
-    expect(["text", "text-strong", "text-subtle", "heading-strongest", "link"].map(inferTier)).toEqual(["strongest", "strong", "subtle", "strongest", undefined]);
+    expect(["text", "text-strong", "text-subtle", "heading-strongest", "link"].map(inferTier)).toEqual(["strong", "strong", "subtle", "strongest", undefined]);
     expect(pairOf("text-on-accent")).toBe("accent");
     expect(pairOf("text")).toBeUndefined();
   });
@@ -69,7 +69,7 @@ describe("snapToSteps", () => {
   ];
 
   it("puts every target on equal lightness steps, keeping order and floors", () => {
-    const { step, distances } = snapToSteps(items, 1);
+    const { step, distances } = snapToSteps([items], 1);
     for (const item of items) {
       // A target held at its minimum stays there; everything else lands on a step.
       if (Math.abs(distances[item.id] - item.floor) > 1e-9) expect(distances[item.id] / step).toBeCloseTo(Math.round(distances[item.id] / step), 6);
@@ -81,10 +81,17 @@ describe("snapToSteps", () => {
   });
 
   it("keeps distinct targets distinct, caps at the maximum, and honors a fixed step", () => {
-    const close = snapToSteps([{ id: "a", distance: 0.3, floor: 0 }, { id: "b", distance: 0.301, floor: 0 }], 1, 0.05);
+    const close = snapToSteps([[{ id: "a", distance: 0.3, floor: 0 }, { id: "b", distance: 0.301, floor: 0 }]], 1, 0.05);
     expect(close.step).toBe(0.05);
     expect(close.distances.b - close.distances.a).toBeCloseTo(0.05, 6);
-    expect(snapToSteps([{ id: "a", distance: 0.9, floor: 0 }], 0.5, 0.05).distances.a).toBe(0.5);
+    expect(snapToSteps([[{ id: "a", distance: 0.9, floor: 0 }]], 0.5, 0.05).distances.a).toBe(0.5);
+  });
+
+  it("gives each group its own ladder, so one group never pushes another up a rung", () => {
+    const link = { id: "link", distance: 0.3, floor: 0 };
+    const muted = { id: "muted", distance: 0.3, floor: 0.3 };
+    expect(snapToSteps([[link, muted]], 1, 0.05).distances.muted).toBeGreaterThan(0.3);
+    expect(snapToSteps([[muted], [link]], 1, 0.05).distances.muted).toBe(0.3);
   });
 });
 

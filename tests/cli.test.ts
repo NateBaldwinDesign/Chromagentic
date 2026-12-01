@@ -158,6 +158,23 @@ describe("validate, standard input, and --platform", () => {
     expect(none.err()).toContain("standard input");
   });
 
+  it("refuses files and standard input too big to be color files", async () => {
+    await writeFile(join(dir, "huge.json"), " ".repeat(5_000_001));
+    const file = io();
+    expect(await run(["validate", "huge.json"], file.io)).toBe(2);
+    expect(file.err()).toContain("larger than 5 MB");
+    const piped = io({ stdin: async () => " ".repeat(5_000_001) });
+    expect(await run(["analyze", "-"], piped.io)).toBe(2);
+    expect(piped.err()).toContain("larger than 5 MB");
+  });
+
+  it("explains a project file with no colors without calling it a bad color", async () => {
+    await writeFile(join(dir, "tailwind.config.js"), "module.exports = { theme: {} }");
+    const t = io();
+    expect(await run(["analyze", "tailwind.config.js"], t.io)).toBe(2);
+    expect(t.err()).toMatch(/^No colors found\./);
+  });
+
   it("notes when --platform replaces output settings from the file", async () => {
     await writeFile(join(dir, "web.json"), JSON.stringify({ colors: { blue: "#0265dc" }, output: { gamut: "srgb", format: "hex" }, modes: { light: {} } }));
     const t = io();

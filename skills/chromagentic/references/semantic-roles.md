@@ -29,7 +29,7 @@ Each role is a name plus intent. Every field is optional; the name fills in sens
 
 ```json
 "roles": {
-  "text": { "tier": "strongest" },
+  "text": {},
   "text-subtle": { "min": 4.5 },
   "border": {},
   "border-strong": { "min": 3 },
@@ -60,13 +60,15 @@ Three tiers. Choose how many based on the information architecture, the app's co
 | Tier | Role | Target | Use |
 |---|---|---|---|
 | Subtle | `text-subtle` | ≈4.5:1 | Descriptions, metadata, captions, eyebrow headings |
-| Strong | `text-strong` | ≈7.5:1 | Optional default body text, when extra hierarchy is needed |
-| Strongest | `text` | ≈12:1, or the most the mode allows | Default text when no extra hierarchy is needed; otherwise titles, headings, and calls to action |
+| Strong | `text`, `text-strong` | ≈7.5:1 on every surface (≈9–11:1 on the page) | Main text: body copy, titles, headings |
+| Strongest | `text-primary`, `text-strongest` | ≈12:1, or the most the mode allows | Only when the design wants one level above main text |
 
 - A simple app needs two tiers: `text` and `text-subtle`.
-- A dense app (dashboards, documentation, settings with many levels) may need all three. Then body text uses `text-strong`, and `text` is kept for headings and calls to action.
+- A dense app (dashboards, documentation, settings with many levels) may add `text-muted` below, or `text-strongest` above for headings and calls to action.
+- For the older, darker main text, set `"text": { "tier": "strongest" }`.
 - Don't use lightness alone for hierarchy. Size, weight, and spacing do most of the work.
-- Tiers with different names never share a color. When two unset tiers would land on the same target, each stronger one steps up (×1.4 WCAG, +10 Lc APCA). A contrast you set yourself is left alone.
+- Text levels never share a color. Unset text levels on the same color scale are kept at least ×1.4 (WCAG) or +10 Lc (APCA) apart, weakest first; with `text`, `text-subtle`, and `text-muted` that is about 11, 8, and 5.7:1 on a white page. A contrast you set yourself is left alone.
+- Even spacing puts text levels on their own ladder, so links, accents, and feedback colors never push a text level up a rung.
 - In high-contrast modes the tiers move up. In low-contrast modes they move down, but never below 4.5:1.
 - Disabled text is exempt from WCAG contrast. If the design needs it, add `"text-disabled": { "kind": "tint", "contrast": 2 }` and pair it with a disabled look (no hover, `cursor: not-allowed`).
 

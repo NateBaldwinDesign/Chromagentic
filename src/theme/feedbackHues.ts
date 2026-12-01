@@ -113,6 +113,8 @@ export interface SeparateOptions {
   lightnessStep?: number;
   required?: number;
   maxMoves?: number;
+  /** Rounds of lightness search plus nudges. Default 3. */
+  rounds?: number;
 }
 
 export interface SeparateResult {
@@ -125,22 +127,34 @@ export interface SeparateResult {
 const minDeltaE = (a: Record<Vision, LinearRgb>, b: Record<Vision, LinearRgb>) =>
   Math.min(...VISIONS.map((v) => deltaE2000(a[v], b[v])));
 
+interface GridMove {
+  /** How far this is from the starting color; the search keeps the total small. */
+  cost: number;
+  value: Oklch;
+}
+
+/** Lightness moves on the even-spacing grid, up to six steps either way. */
+const lightnessMoves = (step: number) => ([l, c, h]: Oklch): GridMove[] =>
+  [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((k) => ({ cost: Math.abs(k), value: [l + k * step, c, h] }));
+
+/** Hue moves to five evenly spaced points across the color's recognizable range (10° costs about one lightness step). */
+const hueMoves = (range: [number, number]) => ([l, c, h]: Oklch): GridMove[] =>
+  [0, 0.25, 0.5, 0.75, 1]
+    .map((t) => range[0] + t * (range[1] - range[0]))
+    .filter((hue) => Math.abs(hue - h) > 1)
+    .map((hue) => ({ cost: Math.abs(hue - h) / 10, value: [l, c, hue] }));
+
 /**
- * Finds lightness values (on the even-spacing grid) that keep every pair apart, with the smallest total
- * change. If none passes, returns the combination with the largest smallest difference.
+ * Tries every combination of the given moves (one per color, or none) and keeps the one that keeps every
+ * pair apart with the smallest total change. If none passes, returns the combination with the largest
+ * smallest difference.
  */
-function searchLightness(start: Record<string, Oklch>, options: SeparateOptions, step: number, required: number) {
+function searchGrid(start: Record<string, Oklch>, options: SeparateOptions, required: number, movesFor: (name: string) => (value: Oklch) => GridMove[]) {
   const names = Object.keys(start);
-  const offsets = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].filter((v, i, a) => a.indexOf(v) === i);
   const options_ = names.map((name) =>
-    offsets
-      .map((k) => {
-        const [l, c, h] = start[name];
-        const value: Oklch = [l + k * step, c, h];
-        return { k, value };
-      })
-      .filter(({ k, value }) => k === 0 || (lightEnough(name, value[0]) && value[0] > 0.02 && value[0] < 0.98 && options.accepts(name, value)))
-      .map(({ k, value }) => ({ k, value, labs: visionLabs(options.realize(value)) })),
+    [{ cost: 0, value: start[name] }, ...movesFor(name)(start[name])]
+      .filter(({ cost, value }) => cost === 0 || (lightEnough(name, value[0]) && value[0] > 0.02 && value[0] < 0.98 && options.accepts(name, value)))
+      .map(({ cost, value }) => ({ cost, value, labs: visionLabs(options.realize(value)) })),
   );
   // Pairwise smallest difference for every lightness choice, computed once.
   const table = new Map<string, number>();
@@ -166,29 +180,28 @@ function searchLightness(start: Record<string, Oklch>, options: SeparateOptions,
       // Once a passing set exists, branches that already fail can't beat it.
       if (best?.pass && m < required) continue;
       pick[index] = a;
-      walk(index + 1, m, cost + Math.abs(options_[index][a].k));
+      walk(index + 1, m, cost + options_[index][a].cost);
     }
   };
   walk(0, Infinity, 0);
   return Object.fromEntries(names.map((name, i) => [name, options_[i][best!.pick[i]].value]));
 }
 
-/**
- * Nudges feedback colors apart until every pair passes the CVD check. Changes lightness first
- * (the smallest total change on the even-spacing grid), then hue inside each color's recognizable
- * range, then chroma.
- */
-export function separateFeedback(start: Record<string, Oklch>, options: SeparateOptions): SeparateResult {
-  const required = options.required ?? MIN_FEEDBACK_DELTA_E;
-  const step = options.lightnessStep ?? 0.05;
-  const colors: Record<string, Oklch> = searchLightness(start, options, step, required);
-  const labs: Record<string, Record<Vision, LinearRgb>> = {};
-  for (const [name, value] of Object.entries(colors)) labs[name] = visionLabs(options.realize(value));
-  const shortfall = (set: typeof labs) =>
-    report(set, required).failing.reduce((sum, pair) => sum + (required - pair.deltaE), 0);
-  const ranges = (name: string): [number, number] => FEEDBACK_HUES[name] ?? [start[name][2] - 15, start[name][2] + 15];
+interface NudgeTools {
+  step: number;
+  required: number;
+  shortfall: (set: Record<string, Record<Vision, LinearRgb>>) => number;
+  ranges: (name: string) => [number, number];
+}
 
-  let current = shortfall(labs);
+/** Small single-color moves (hue, then chroma, then half a lightness step) while each one helps. Returns the new shortfall. */
+function nudge(
+  colors: Record<string, Oklch>,
+  labs: Record<string, Record<Vision, LinearRgb>>,
+  current: number,
+  options: SeparateOptions,
+  { step, required, shortfall, ranges }: NudgeTools,
+): number {
   for (let move = 0; move < (options.maxMoves ?? 60) && current > 0; move += 1) {
     const involved = new Set(report(labs, required).failing.flatMap((p) => [p.a, p.b]));
     let applied = false;
@@ -220,6 +233,41 @@ export function separateFeedback(start: Record<string, Oklch>, options: Separate
       }
     }
     if (!applied) break;
+  }
+  return current;
+}
+
+/**
+ * Nudges feedback colors apart until every pair passes the CVD check. Changes lightness first
+ * (the smallest total change on the even-spacing grid), then hue inside each color's recognizable
+ * range, then small nudges, and repeats while that keeps helping.
+ */
+export function separateFeedback(start: Record<string, Oklch>, options: SeparateOptions): SeparateResult {
+  const required = options.required ?? MIN_FEEDBACK_DELTA_E;
+  const step = options.lightnessStep ?? 0.05;
+  const shortfall = (set: Record<string, Record<Vision, LinearRgb>>) =>
+    report(set, required).failing.reduce((sum, pair) => sum + (required - pair.deltaE), 0);
+  const ranges = (name: string): [number, number] => FEEDBACK_HUES[name] ?? [start[name][2] - 15, start[name][2] + 15];
+  const labsOf = (set: Record<string, Oklch>) =>
+    Object.fromEntries(Object.entries(set).map(([name, value]) => [name, visionLabs(options.realize(value))]));
+
+  // Alternate joint searches (every color's lightness, then every color's hue) with small single-color
+  // nudges: each can open up combinations the others couldn't reach.
+  let colors: Record<string, Oklch> = { ...start };
+  let labs = labsOf(colors);
+  let current = shortfall(labs);
+  for (let round = 0; round < (options.rounds ?? 3); round += 1) {
+    for (const movesFor of [() => lightnessMoves(step), (name: string) => hueMoves(ranges(name))]) {
+      const searched = searchGrid(colors, options, required, movesFor);
+      const searchedLabs = labsOf(searched);
+      const score = shortfall(searchedLabs);
+      if (score < current - 1e-6) [colors, labs, current] = [searched, searchedLabs, score];
+      if (current <= 0) break;
+    }
+    if (current <= 0) break;
+    const before = current;
+    current = nudge(colors, labs, current, options, { step, required, shortfall, ranges });
+    if (current <= 0 || current >= before - 1e-6) break;
   }
   const changed = Object.keys(colors).filter((name) => colors[name].some((v, i) => Math.abs(v - start[name][i]) > 1e-9));
   return { colors, report: report(labs, required), changed };

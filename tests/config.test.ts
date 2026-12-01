@@ -41,7 +41,7 @@ describe("normalizeConfig", () => {
     expect(n.outputSteps).toEqual([]);
     expect(n.scales.map((s) => s.name)).toEqual(["brand", "gray"]);
     expect(Object.keys(n.roles)).toEqual(["text", "text-subtle", "border", "border-strong", "accent", "accent-hover", "accent-active", "text-on-accent"]);
-    expect(n.roles.text).toMatchObject({ kind: "text", tier: "strongest", floor: 4.5 });
+    expect(n.roles.text).toMatchObject({ kind: "text", tier: "strong", floor: 4.5 });
     expect(n.roles.border).toMatchObject({ kind: "divider", floor: 1, contrast: 1.6 });
     expect(n.roles["border-strong"]).toMatchObject({ kind: "border", floor: 3 });
     expect(n.roles.accent).toMatchObject({ kind: "accent", scale: "brand", floor: 3 });

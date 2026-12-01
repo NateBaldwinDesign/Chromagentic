@@ -1,0 +1,31 @@
+name: Bug
+description: Something doesn't work, crashes, or gives an error.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `chromagentic --version`, or the skill version.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options: [Agent skill, Command-line tool, MCP server, JavaScript API]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you ran
+      description: The command or prompt, and the settings file if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true

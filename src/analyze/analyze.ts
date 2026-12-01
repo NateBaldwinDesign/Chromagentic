@@ -6,6 +6,7 @@ import { inferKind, pairOf, ROLE_FLOORS, FEEDBACK_NAMES, type RoleKind } from ".
 import { checkCvd } from "../theme/feedbackHues";
 import type { ThemeConfig } from "../theme/config";
 import { safeFor } from "../theme/needs";
+import { findBackgroundName } from "./background";
 
 /** A color, or a color with its kind and the color it sits on. */
 export type AnalyzeColorInput = string | { color: string; kind?: RoleKind; on?: string };
@@ -60,7 +61,6 @@ export interface AnalyzeOutput {
 
 export class AnalyzeError extends Error {}
 
-const BACKGROUND_NAMES = /^(?:color-)?(bg|background|page|canvas|base|body|app-bg|background-default)$/i;
 const ALIASES: [RegExp, RoleKind][] = [
   [/(^|-)(danger|destructive|critical|negative|error|success|positive|warning|caution|info|notice)$/i, "feedback"],
   [/(^|-)(fg|foreground|muted|body|heading|title|label|copy|ink|subtle)($|-)/i, "text"],
@@ -113,7 +113,7 @@ function findBackground(mode: string, input: AnalyzeModeInput) {
     if (input.background in colors) return { name: input.background, color: colors[input.background] };
     return { color: input.background };
   }
-  const name = Object.keys(colors).find((n) => BACKGROUND_NAMES.test(strip(n)));
+  const name = findBackgroundName(Object.keys(colors));
   if (!name) throw new AnalyzeError(`Mode "${mode}" needs a background: add "background" (a color, or the name of one of its colors).`);
   return { name, color: colors[name] };
 }

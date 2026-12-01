@@ -61,13 +61,23 @@ Key colors set the hue and chroma. The engine moves along the key colors' path t
 
 ## Needs, roles, surfaces, and optional steps
 
+Which to use:
+
+| Setting | Use it when | You get |
+|---|---|---|
+| `needs` (default) | Almost always: you know what each color is for | Only the colors asked for, named by position (`gray-1300`), each with a guide |
+| `roles` | The user wants the engine to name colors (`text`, `border-strong`, `accent`) | Fixed semantic names |
+| `steps` | The project needs a full tint scale (many in-between shades) | 16 steps per color (`100`–`1600`) |
+
+All three are supported and stable, and they combine: with `needs`, any roles you list are added too (the default roles are not); `steps` adds full scales next to either; roles can point at steps (`"brand.1000"`).
+
 **Needs (the default).** Without `needs`, `roles`, or `steps`, the engine uses these needs: the neutral gets `body-text`, `4.5`, `control-outline`, and `divider`; the brand gets `solid-fill` with `hover` and `active`; with `"status": true`, each feedback color gets `body-text` and `subtle-background`. Use words: `body-text`, `large-text`, `icon`, `control-outline`, `focus-indicator`, `divider`, `solid-fill`, `subtle-background` (aliases such as `heading`, `border`, `focus`, `fill`, `text`, and `background` work too). A number is a contrast target. Each color is checked against its use's minimum.
 
 Only the needed colors are output, named by grid position counted from the background: `gray-1300` is 13 lightness steps away in every mode. The step (OKLCH L) is reported as `needs.step` in the JSON output; pin `"spacing"` to it before adding needs so existing names stay the same. Needs at the same position share one color. A `solid-fill` also gets `<color>-on-<position>`, the text color for on top of it (white, black, or the background, whichever passes with the least change).
 
 Every generated color is documented: the CSS gets a "Color guide" comment, and DTCG tokens get a `$description` and `$extensions.chromagentic.usage` with its contrast (lowest across modes), what it's safe for, and what goes on it. The JSON output (`needs.colors`) also gives each color a one-line `why`: the contrast it aimed at, any move from even spacing, its minimum, and the mode where it is weakest. Use it to explain the colors to the user. Choose colors by this guide, and map the project's own names onto them (`--text-primary: var(--color-gray-1800)`) rather than inventing new names.
 
-**Named roles (opt-in).** `"roles": {}` gives the older named roles instead: `text` (strongest tier), `text-subtle`, `border` (a decorative divider, ≈1.6:1), `border-strong` (control outlines, 3:1), and, when there is a brand color, `accent` with `accent-hover` and `accent-active`, plus `text-on-accent`. With `"status": true`, also `error`, `success`, `warning`, `info` and `<name>-background`. Use them only when the user wants the engine to name colors. Role specs, tiers, floors, states, and spacing are explained in `references/semantic-roles.md`.
+**Named roles (opt-in).** `"roles": {}` gives the older named roles instead: `text` (strong tier, ≈7.5:1 on every surface), `text-subtle`, `border` (a decorative divider, ≈1.6:1), `border-strong` (control outlines, 3:1), and, when there is a brand color, `accent` with `accent-hover` and `accent-active`, plus `text-on-accent`. With `"status": true`, also `error`, `success`, `warning`, `info` and `<name>-background`. Use them only when the user wants the engine to name colors. Role specs, tiers, floors, states, and spacing are explained in `references/semantic-roles.md`.
 
 The fill or accent comes from the first non-gray color that isn't the background.
 
@@ -121,7 +131,7 @@ chromagentic generate chromagentic.theme.json --platform web --out src/styles/co
 | `--format json` | Everything: every color with its CSS string, hex, OKLCH, contrast, and target |
 | `--platform <name>` | Sets the gamut and color format for a platform (`references/platforms.md`) |
 | `--out <path>` | Write to a file instead of the screen |
-| `--into <file>` | Fill a copy of the project's own token or colors JSON file for each mode, next to it (or in the `--out` folder). Keeps names, nesting, extra fields, aliases, and each value's syntax. Names match roles the way `convert` names them; background-like names get the mode's background. Unmatched colors are copied unchanged with an `unmatched-token` warning |
+| `--into <file>` | Fill a copy of the project's own token or colors JSON file for each mode, next to it (or in the `--out` folder). Keeps names, nesting, extra fields, aliases, and each value's syntax. Names match roles the way `convert` names them; background-like names get the mode's background. Token lists are filled by entry name and color scheme. Unmatched colors are copied unchanged with an `unmatched-token` warning |
 | `--modes a,b` | With `--into`, write only these modes (such as the new ones) |
 | `--syntax keep\|oklch` | With `--into`, keep each value's syntax (default) or upgrade to OKLCH |
 | `--strict` | Fail on any warning (notes don't count) |
@@ -181,7 +191,7 @@ chromagentic convert src/styles.css --to dark --out chromagentic.theme.json
 chromagentic check-pairs pairs.json --source src/styles.css
 ```
 
-Both read the project's own files: CSS custom properties (`:root`, `html`, `body`, and Tailwind v4 `@theme` are the default mode; `.dark`, `[data-theme="x"]`, `[data-mode]`, `[data-color-scheme]`, and `prefers-color-scheme` blocks are other modes, starting from the default values), DTCG tokens (aliases are followed), or a plain nested colors object (such as a Tailwind v3 `colors` object saved as JSON; JavaScript configs aren't run). `var()` references are followed, shadcn-style bare HSL channels are read as `hsl()`, and component-scoped and contrast-preference blocks are left out. Values that aren't plain colors (such as `color-mix()`) are listed in a `skipped` note. Use `--background <color or name>` when the page background can't be found from names like `background` or `bg`. With `convert`, `--from <mode>` picks the mode to start from.
+Both read the project's own files: CSS custom properties (`:root`, `html`, `body`, and Tailwind v4 `@theme` are the default mode; `.dark`, `[data-theme="x"]`, `[data-mode]`, `[data-color-scheme]`, and `prefers-color-scheme` blocks are other modes, starting from the default values; a class like `.light-high-contrast` is a mode of its own), DTCG tokens (aliases are followed), JSON with one colors object per mode (`{ "light": {...}, "dark": {...} }`, also one level in, as in Material Theme Builder's `schemes`), token lists (an array of `{ name, value }` or `{ name, $ref }` entries, as Spectrum ships them; links are followed for each color scheme, so join linked files into one list first), or a plain nested colors object (such as a Tailwind v3 `colors` object saved as JSON; JavaScript configs aren't run). In a JSON file, an entry like `{ "color": "#8a8a8a", "kind": "text", "on": "card" }` says what the color is for, when its name doesn't (kinds: `text`, `icon`, `border`, `divider`, `accent`, `feedback`, `tint`, `on`). `var()` references are followed, shadcn-style bare HSL channels are read as `hsl()`, and component-scoped and contrast-preference blocks are left out. Values that aren't plain colors (such as `color-mix()`) are listed in a `skipped` note. The page background is found from names like `background`, `bg`, `background-base`, `surface`, or a neutral scale's step 1 (`gray-1`); use `--background <color or name>` when it can't be. With `convert`, `--from <mode>` picks the mode to start from.
 
 `analyze` also reads `{ "modes": { "light": { "background": "#fff", "colors": { "--text": "#222", "--line": "#ddd" } } } }`. The background is found from names such as `bg` or `page` when left out. Each color's job (text, border, accent, tint, feedback, or on another color) is guessed from its name, and `safeFor` lists what its contrast is enough for; write `{ "color": "#fff", "kind": "on", "on": "brand" }` to say it yourself. Findings: `below-floor` (warning: under the job's minimum), `cvd-clash` (warning: two colors look alike for color-blind people), `flat-hierarchy` (two text or surface colors nearly the same lightness), `hue-drift` (grays or brand colors that don't share a hue), and `weaker-dark-text` (dark-mode text weaker than light-mode text).
 
@@ -264,4 +274,4 @@ import { personalize } from "chromagentic/runtime"; // or "<skill-dir>/scripts/c
 personalize(settings, { backgroundLightness: 0.15, contrast: 1.3 }); // writes the same --color-* variables on <html>
 ```
 
-For sliders, create one `createPersonalizer(settings)` and call its `.apply(choice)` on each change. When and how to offer personal colors: `references/themes-and-modes.md`, "Personal colors".
+For sliders, create one `createPersonalizer(settings)` and call its `.apply(choice)` on each change (it checks the settings once and caches recent choices). `personalizeTheme` returns the full theme object and `personalizedVariables` returns the variables without writing them, for servers or frameworks that set styles themselves. When and how to offer personal colors: `references/themes-and-modes.md`, "Personal colors".

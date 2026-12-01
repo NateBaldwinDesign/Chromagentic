@@ -65,8 +65,11 @@
     "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build",
     "gallery": "node --import tsx evals/gallery.ts",
     "quality": "node --import tsx evals/quality-baseline.ts",
+    "design-systems": "node --import tsx evals/design-systems.ts",
     "review": "node --import tsx evals/review.ts",
-    "version": "node scripts/sync-version.mjs && npm run build && git add .claude-plugin/plugin.json skills/chromagentic README.md"
+    "version": "node scripts/sync-version.mjs && npm run build && git add .claude-plugin/plugin.json skills/chromagentic README.md",
+    "design-systems:fetch": "node --import tsx evals/fetch-design-systems.ts",
+    "design-systems:palettes": "node --import tsx evals/design-systems-palettes.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -75,6 +78,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@material/material-color-utilities": "0.4.0",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.1",
     "ajv": "^8.20.0",

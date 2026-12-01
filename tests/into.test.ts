@@ -57,6 +57,33 @@ describe("fillTemplate", () => {
     expect(unmatched).toEqual(["color.chart1"]);
   });
 
+  it("fills the page under any background name, including a second name holding the same color", async () => {
+    const { generateTheme } = await import("../src/theme/generateTheme");
+    const theme = generateTheme(settings());
+    const material = { background: "#ffffff", surface: "#ffffff", surfaceContainer: "#f3edf7", text: "#1f1f1f" };
+    const out = JSON.parse(fillTemplate(JSON.stringify(material), "light.json", theme, { modes: ["dark"] }).files[0].text);
+    expect(out.background).toBe(theme.modes.dark.background.hex);
+    expect(out.surface).toBe(theme.modes.dark.background.hex);
+    expect(out.surfaceContainer).toBe("#f3edf7");
+  });
+
+  it("fills a token list by name and scheme, leaving links alone, and says when nothing can be filled", async () => {
+    const { generateTheme } = await import("../src/theme/generateTheme");
+    const theme = generateTheme(settings());
+    const list = [
+      { name: { legacyKey: "background", colorScheme: "light" }, value: "rgb(255, 255, 255)" },
+      { name: { legacyKey: "text", colorScheme: "light" }, value: "rgb(31, 31, 31)" },
+      { name: { legacyKey: "text", colorScheme: "dark" }, value: "rgb(230, 230, 230)" },
+      { name: { legacyKey: "link" }, $ref: "abc" },
+    ];
+    const [out] = fillTemplate(JSON.stringify(list), "colors.json", theme, { modes: ["dark"] }).files.map((f) => JSON.parse(f.text));
+    expect(out[0].value).toBe("rgb(255, 255, 255)");
+    expect(out[2].value).toMatch(/^rgb\(/);
+    expect(out[2].value).not.toBe("rgb(230, 230, 230)");
+    expect(out[3]).toEqual(list[3]);
+    expect(() => fillTemplate(JSON.stringify([list[3]]), "aliases.json", theme, { modes: ["dark"] })).toThrow(/None of the list's colors could be filled/);
+  });
+
   it("refuses CSS and unknown modes with a clear message", async () => {
     const { generateTheme } = await import("../src/theme/generateTheme");
     const theme = generateTheme(settings());

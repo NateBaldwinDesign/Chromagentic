@@ -11,6 +11,7 @@ import {
   FORMATS,
   generateSystem,
   measureContrast,
+  MAX_INPUT_CHARS,
   OperationError,
   suggest,
   validateSystem,
@@ -70,7 +71,7 @@ const mode = z.object({
 });
 
 const projectFile = {
-  source: z.string().optional().describe("The text of a project file to read colors from instead: CSS (custom properties, Tailwind @theme, dark blocks) or design tokens / a colors JSON object."),
+  source: z.string().max(MAX_INPUT_CHARS).optional().describe("The text of a project file to read colors from instead: CSS (custom properties, Tailwind @theme, dark blocks) or design tokens / a colors JSON object."),
   kind: z.enum(["css", "json"]).optional().describe("The source file's type; guessed when left out."),
   background: z.string().optional().describe("The page background for a source file that doesn't name one: a color or one of its variable names."),
 };

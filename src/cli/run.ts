@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ThemeConfigError, type ThemeConfig } from "../theme/config";
@@ -22,6 +22,7 @@ import {
   parseFormula,
   suggest,
   validateSystem,
+  MAX_INPUT_CHARS,
   type Format,
   type Message,
   type OperationResult,
@@ -79,7 +80,7 @@ Usage:
       Read existing colors and report each one's job, contrast, safe uses, and problems.
       The file can be the project's CSS (custom properties, Tailwind @theme, dark blocks),
       design tokens or a colors JSON object, or: { "modes": { "light": { "colors": { "--text": "#222", "--bg": "#fff" } } } }
-  chromagentic convert <file | -> [--to dark|light] [--from <mode>] [--background <color or name>] [--out theme.json]
+  chromagentic convert <file | -> [--to dark|light] [--from <mode>] [--background <color or name>] [--formula wcag2|apca] [--out theme.json]
       Add a mode to a hand-made theme while keeping the original mode as it is.
       The file can be the project's CSS or tokens, or: { "from": { "name": "light", "colors": { … } }, "to": "dark" }
       --out writes the settings, ready for "chromagentic generate".
@@ -138,15 +139,23 @@ const report = (out: Output, result: OperationResult<unknown>) => {
 
 async function readText(path: string, io: CliIO, what: string): Promise<string> {
   const label = path === "-" ? "standard input" : `"${path}"`;
+  const tooBig = new CliError(`The ${what} ${label} is larger than ${MAX_INPUT_CHARS / 1_000_000} MB, too big to be a color file.`);
+  let text: string;
   try {
     if (path === "-") {
       if (!io.stdin) throw new Error();
-      return await io.stdin();
+      text = await io.stdin();
+    } else {
+      const full = resolve(io.cwd, path);
+      if ((await stat(full)).size > MAX_INPUT_CHARS) throw tooBig;
+      text = await readFile(full, "utf8");
     }
-    return await readFile(resolve(io.cwd, path), "utf8");
-  } catch {
+  } catch (error) {
+    if (error === tooBig) throw tooBig;
     throw new CliError(`Can't read the ${what} ${label}. Check the path and try again.`);
   }
+  if (text.length > MAX_INPUT_CHARS) throw tooBig;
+  return text;
 }
 
 /**
@@ -235,7 +244,7 @@ async function generateInto(
   report(out, result);
   const templatePath = resolve(io.cwd, values.into!);
   const modes = values.modes?.split(",").map((m) => m.trim()).filter(Boolean);
-  const filled = fillTemplate(await readFile(templatePath, "utf8"), basename(templatePath), result.theme, { modes, syntax });
+  const filled = fillTemplate(await readText(values.into!, io, "token file"), basename(templatePath), result.theme, { modes, syntax });
   const folder = values.out ? resolve(io.cwd, values.out) : dirname(templatePath);
   await mkdir(folder, { recursive: true });
   for (const file of filled.files) {

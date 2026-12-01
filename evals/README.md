@@ -126,6 +126,9 @@ A third score group, kept apart from Core and Style. It looks only at the finish
 Two free ways to use them, without starting an agent:
 
 - `npm run quality` grades the engine's own output for five fixed briefs. `--save` updates `baseline/engine-quality.json`; `--check` fails when any score drops more than 2 points below it. Use this before and after an engine change.
+- `npm run design-systems` runs the Read, Recreate and high-contrast-in-their-format tests on Adobe Spectrum, Material 3 and Radix Colors and writes [`design-systems.md`](design-systems.md). `tests/design-systems.test.ts` keeps the results from getting worse.
+- `npm run design-systems:palettes` writes `design-systems-palettes.html`: each system's own color scales (light and dark) with chromagentic's version underneath, at the same contrast per step, for reviewing palettes by eye. Open the file in a browser.
+- `npm run design-systems:fetch` downloads the pinned source files into `fixtures/design-systems` (versions and licenses in its `SOURCES.md`); only needed to change versions.
 - `npm run quality -- --from results/<date>` grades the color swatches saved in an older report, by setup. Saved swatches don't keep variable names, so collapsed text roles can't be spotted there.
 
 ### Blind design review (people)

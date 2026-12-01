@@ -3,7 +3,7 @@
  * Includes colorjs.io (MIT, Lea Verou and Chris Lilley) and code adapted from Adobe Spectrum Studio (Apache-2.0). See NOTICE. */
 
 // src/cli/run.ts
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readFile, stat, writeFile } from "fs/promises";
 import { basename, dirname, join, resolve as resolve2 } from "path";
 import { parseArgs } from "util";
 
@@ -3684,15 +3684,12 @@ function checkCvd(colors, required = MIN_FEEDBACK_DELTA_E) {
   return report(labs, required);
 }
 var minDeltaE = (a, b2) => Math.min(...VISIONS.map((v) => deltaE2000(a[v], b2[v])));
-function searchLightness(start, options, step, required) {
+var lightnessMoves = (step) => ([l, c, h]) => [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((k) => ({ cost: Math.abs(k), value: [l + k * step, c, h] }));
+var hueMoves = (range) => ([l, c, h]) => [0, 0.25, 0.5, 0.75, 1].map((t) => range[0] + t * (range[1] - range[0])).filter((hue) => Math.abs(hue - h) > 1).map((hue) => ({ cost: Math.abs(hue - h) / 10, value: [l, c, hue] }));
+function searchGrid(start, options, required, movesFor) {
   const names = Object.keys(start);
-  const offsets = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].filter((v, i, a) => a.indexOf(v) === i);
   const options_ = names.map(
-    (name) => offsets.map((k) => {
-      const [l, c, h] = start[name];
-      const value = [l + k * step, c, h];
-      return { k, value };
-    }).filter(({ k, value }) => k === 0 || lightEnough(name, value[0]) && value[0] > 0.02 && value[0] < 0.98 && options.accepts(name, value)).map(({ k, value }) => ({ k, value, labs: visionLabs(options.realize(value)) }))
+    (name) => [{ cost: 0, value: start[name] }, ...movesFor(name)(start[name])].filter(({ cost, value }) => cost === 0 || lightEnough(name, value[0]) && value[0] > 0.02 && value[0] < 0.98 && options.accepts(name, value)).map(({ cost, value }) => ({ cost, value, labs: visionLabs(options.realize(value)) }))
   );
   const table = /* @__PURE__ */ new Map();
   const pairMin = (i, a, j, b2) => {
@@ -3716,21 +3713,13 @@ function searchLightness(start, options, step, required) {
       for (let j = 0; j < index; j += 1) m = Math.min(m, pairMin(j, pick[j], index, a));
       if (best?.pass && m < required) continue;
       pick[index] = a;
-      walk(index + 1, m, cost + Math.abs(options_[index][a].k));
+      walk(index + 1, m, cost + options_[index][a].cost);
     }
   };
   walk(0, Infinity, 0);
   return Object.fromEntries(names.map((name, i) => [name, options_[i][best.pick[i]].value]));
 }
-function separateFeedback(start, options) {
-  const required = options.required ?? MIN_FEEDBACK_DELTA_E;
-  const step = options.lightnessStep ?? 0.05;
-  const colors = searchLightness(start, options, step, required);
-  const labs = {};
-  for (const [name, value] of Object.entries(colors)) labs[name] = visionLabs(options.realize(value));
-  const shortfall = (set2) => report(set2, required).failing.reduce((sum, pair) => sum + (required - pair.deltaE), 0);
-  const ranges = (name) => FEEDBACK_HUES[name] ?? [start[name][2] - 15, start[name][2] + 15];
-  let current = shortfall(labs);
+function nudge(colors, labs, current, options, { step, required, shortfall, ranges }) {
   for (let move = 0; move < (options.maxMoves ?? 60) && current > 0; move += 1) {
     const involved = new Set(report(labs, required).failing.flatMap((p2) => [p2.a, p2.b]));
     let applied = false;
@@ -3757,6 +3746,30 @@ function separateFeedback(start, options) {
       }
     }
     if (!applied) break;
+  }
+  return current;
+}
+function separateFeedback(start, options) {
+  const required = options.required ?? MIN_FEEDBACK_DELTA_E;
+  const step = options.lightnessStep ?? 0.05;
+  const shortfall = (set2) => report(set2, required).failing.reduce((sum, pair) => sum + (required - pair.deltaE), 0);
+  const ranges = (name) => FEEDBACK_HUES[name] ?? [start[name][2] - 15, start[name][2] + 15];
+  const labsOf2 = (set2) => Object.fromEntries(Object.entries(set2).map(([name, value]) => [name, visionLabs(options.realize(value))]));
+  let colors = { ...start };
+  let labs = labsOf2(colors);
+  let current = shortfall(labs);
+  for (let round3 = 0; round3 < (options.rounds ?? 3); round3 += 1) {
+    for (const movesFor of [() => lightnessMoves(step), (name) => hueMoves(ranges(name))]) {
+      const searched = searchGrid(colors, options, required, movesFor);
+      const searchedLabs = labsOf2(searched);
+      const score = shortfall(searchedLabs);
+      if (score < current - 1e-6) [colors, labs, current] = [searched, searchedLabs, score];
+      if (current <= 0) break;
+    }
+    if (current <= 0) break;
+    const before = current;
+    current = nudge(colors, labs, current, options, { step, required, shortfall, ranges });
+    if (current <= 0 || current >= before - 1e-6) break;
   }
   const changed = Object.keys(colors).filter((name) => colors[name].some((v, i) => Math.abs(v - start[name][i]) > 1e-9));
   return { colors, report: report(labs, required), changed };
@@ -3802,8 +3815,8 @@ function inferKind(name) {
   return "accent";
 }
 function inferTier(name) {
-  if (name === "text" || /-(strongest|primary)$/.test(name)) return "strongest";
-  if (/-(strong|secondary)$/.test(name)) return "strong";
+  if (/-(strongest|primary)$/.test(name)) return "strongest";
+  if (name === "text" || /-(strong|secondary)$/.test(name)) return "strong";
   if (/-(subtle|muted|tertiary|placeholder)$/.test(name)) return "subtle";
   return void 0;
 }
@@ -3813,6 +3826,7 @@ function roleFloor(name, kind, formula, min = 0) {
   return Math.max(floors[kind] ?? 0, link ? floors.text : 0, min);
 }
 var tierRank = (name) => {
+  if (name === "text") return TIER_WORDS.indexOf("primary");
   const word = /-([a-z]+)$/.exec(name)?.[1] ?? "";
   const rank = TIER_WORDS.indexOf(word);
   return rank === -1 ? TIER_WORDS.indexOf("") : rank;
@@ -3821,16 +3835,14 @@ function spreadTiers(roles, specs, formula) {
   const groups = /* @__PURE__ */ new Map();
   for (const role of Object.values(roles)) {
     if (role.kind !== "text" || role.ref || role.contrast === void 0 || specs[role.name]?.contrast !== void 0) continue;
-    const key2 = `${role.scale}|${role.contrast}`;
-    groups.set(key2, [...groups.get(key2) ?? [], role]);
+    groups.set(role.scale ?? "", [...groups.get(role.scale ?? "") ?? [], role]);
   }
+  const spread = TIER_SPREAD[formula] ?? TIER_SPREAD.wcag2;
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b2) => tierRank(b2.name) - tierRank(a.name) || b2.name.localeCompare(a.name));
-    let contrast2 = group[0].contrast;
-    for (const role of group.slice(1)) {
-      contrast2 = (TIER_SPREAD[formula] ?? TIER_SPREAD.wcag2)(contrast2);
-      role.contrast = Number(contrast2.toFixed(2));
+    group.sort((a, b2) => a.contrast - b2.contrast || tierRank(b2.name) - tierRank(a.name) || b2.name.localeCompare(a.name));
+    for (let i = 1; i < group.length; i += 1) {
+      const least = spread(group[i - 1].contrast);
+      if (group[i].contrast < least - 1e-9) group[i].contrast = Number(least.toFixed(2));
     }
   }
 }
@@ -4149,13 +4161,22 @@ function snapWith(items, step, maxDistance) {
   }
   return { cost, distances };
 }
-function snapToSteps(items, maxDistance, fixedStep) {
+function snapToSteps(groups, maxDistance, fixedStep) {
   const steps = [];
   if (fixedStep !== void 0) steps.push(fixedStep);
   else for (let s = MIN_STEP; s <= MAX_STEP + 1e-9; s += 25e-4) steps.push(Number(s.toFixed(4)));
-  let best = { step: steps[0], ...snapWith(items, steps[0], maxDistance) };
+  const snapAll = (step) => {
+    const out = { cost: 0, distances: {} };
+    for (const group of groups) {
+      const r2 = snapWith(group, step, maxDistance);
+      out.cost += r2.cost;
+      Object.assign(out.distances, r2.distances);
+    }
+    return out;
+  };
+  let best = { step: steps[0], ...snapAll(steps[0]) };
   for (const step of steps.slice(1)) {
-    const result = snapWith(items, step, maxDistance);
+    const result = snapAll(step);
     if (result.cost <= best.cost + 1e-9) best = { step, ...result };
   }
   return { step: best.step, distances: best.distances };
@@ -4884,354 +4905,83 @@ function platformOutput(platform) {
   return { ...entry };
 }
 
-// src/analyze/analyze.ts
-var AnalyzeError = class extends Error {
-};
-var BACKGROUND_NAMES = /^(?:color-)?(bg|background|page|canvas|base|body|app-bg|background-default)$/i;
-var ALIASES = [
-  [/(^|-)(danger|destructive|critical|negative|error|success|positive|warning|caution|info|notice)$/i, "feedback"],
-  [/(^|-)(fg|foreground|muted|body|heading|title|label|copy|ink|subtle)($|-)/i, "text"],
-  [/(^|-)(bg|surface|canvas|card|panel|page|sunken|raised|overlay)($|-)/i, "tint"],
-  [/(stroke|line|separator|ring|edge)/i, "border"]
+// src/analyze/background.ts
+var pageName = (name) => name.replace(/^-+/, "").replace(/^md-(?:sys|ref)-color-/i, "").replace(/^color-/i, "").replace(/-color$/i, "");
+var TIERS = [
+  /^(bg|background|page|canvas|base|body|app-bg|background-default)$/i,
+  /^((bg|background)-(base|default|primary|page|app|canvas|body|main)|(page|app|body|canvas|main)-(bg|background))$/i,
+  /^surface$/i,
+  /^(gray|grey|neutral|slate|mauve|sage|olive|sand|zinc|stone)-1$/i
 ];
-var ON_SUFFIX = /^(.+)-(ink|fg|foreground|text|contrast|label)$/i;
-var FLAT_LIGHTNESS = 0.04;
-var HUE_DRIFT = 15;
-var CHROMATIC = 0.04;
-var strip = (name) => name.replace(/^-+/, "").replace(/^color-/i, "");
-function oklchOf(color) {
-  const [l, c, h] = new Color(color).to("oklch").coords.map((v) => Number(v) || 0);
-  return [Number(l.toFixed(4)), Number(c.toFixed(4)), Number(h.toFixed(2))];
+function backgroundTier(name) {
+  const plain = pageName(name);
+  return TIERS.findIndex((tier) => tier.test(plain));
 }
-function guessKind(name, names) {
-  const plain = strip(name).toLowerCase();
-  const pair = pairOf(plain);
-  if (pair) return { kind: "on", on: [...names].find((n2) => strip(n2).toLowerCase() === pair) };
-  const suffix = ON_SUFFIX.exec(plain);
-  const base = suffix && [...names].find((n2) => strip(n2).toLowerCase() === suffix[1]);
-  if (base) return { kind: "on", on: base };
-  if (FEEDBACK_NAMES.includes(plain)) return { kind: "feedback" };
-  const kind = inferKind(plain);
-  if (kind !== "accent") return { kind };
-  return { kind: ALIASES.find(([pattern]) => pattern.test(plain))?.[1] ?? "accent" };
-}
-function hueGap(a, b2) {
-  const d2 = Math.abs(a - b2) % 360;
-  return d2 > 180 ? 360 - d2 : d2;
-}
-function readColor(name, value) {
-  try {
-    return { color: value, oklch: oklchOf(value) };
-  } catch {
-    throw new AnalyzeError(`"${name}" is "${value}", which doesn't look like a CSS color.`);
+function findBackgroundName(names) {
+  let best;
+  for (const name of names) {
+    const tier = backgroundTier(name);
+    if (tier >= 0 && (!best || tier < best.tier)) best = { name, tier };
   }
-}
-function findBackground(mode, input) {
-  const colors = Object.fromEntries(Object.entries(input.colors).map(([n2, v]) => [n2, typeof v === "string" ? v : v.color]));
-  if (input.background !== void 0) {
-    if (input.background in colors) return { name: input.background, color: colors[input.background] };
-    return { color: input.background };
-  }
-  const name = Object.keys(colors).find((n2) => BACKGROUND_NAMES.test(strip(n2)));
-  if (!name) throw new AnalyzeError(`Mode "${mode}" needs a background: add "background" (a color, or the name of one of its colors).`);
-  return { name, color: colors[name] };
-}
-function analyzeMode(mode, input, formula) {
-  if (!input || typeof input.colors !== "object" || Object.keys(input.colors).length === 0)
-    throw new AnalyzeError(`Mode "${mode}" needs at least one color in "colors".`);
-  const found = findBackground(mode, input);
-  const background = { ...found, ...readColor(found.name ?? "background", found.color) };
-  const names = new Set(Object.keys(input.colors));
-  const values = {};
-  for (const [name, value] of Object.entries(input.colors)) values[name] = typeof value === "string" ? value : value?.color;
-  const colors = [];
-  for (const [name, value] of Object.entries(input.colors)) {
-    if (name === background.name) continue;
-    const { color, oklch } = readColor(name, values[name]);
-    const guess = guessKind(name, names);
-    const kind = typeof value === "object" && value.kind || guess.kind;
-    const on = typeof value === "object" && value.on || guess.on;
-    if (on !== void 0 && !(on in values) && on !== "background")
-      throw new AnalyzeError(`"${name}" sits on "${on}", which isn't one of the colors in mode "${mode}".`);
-    const under = on && on !== "background" ? values[on] : background.color;
-    const measured = contrast(color, under, formula);
-    const floor = ROLE_FLOORS[formula][kind] ?? 0;
-    colors.push({
-      name,
-      color,
-      kind,
-      on: on ?? "background",
-      contrast: Number(measured.toFixed(2)),
-      floor,
-      passes: measured >= floor,
-      safeFor: safeFor(measured, formula),
-      oklch
-    });
-  }
-  return { background, colors };
-}
-var unit = (formula, value) => formula === "apca" ? `Lc ${value}` : `${value}:1`;
-function analyzeColors(input) {
-  const formula = input.formula ?? "wcag2";
-  if (!input?.modes || typeof input.modes !== "object" || Object.keys(input.modes).length === 0)
-    throw new AnalyzeError('Give at least one mode, for example: { "modes": { "light": { "colors": { "bg": "#fff", "text": "#222" } } } }');
-  const modes = {};
-  for (const [mode, value] of Object.entries(input.modes)) modes[mode] = analyzeMode(mode, value, formula);
-  const findings = [];
-  for (const [mode, { colors }] of Object.entries(modes)) {
-    for (const c of colors)
-      if (!c.passes)
-        findings.push({
-          level: "warning",
-          code: "below-floor",
-          mode,
-          colors: [c.name],
-          message: `${c.name} (${c.kind}) has ${unit(formula, c.contrast)} on ${c.on}; it needs at least ${unit(formula, c.floor)}.`
-        });
-    const text = colors.filter((c) => c.kind === "text" && c.on === "background").sort((a, b2) => a.oklch[0] - b2.oklch[0]);
-    for (let i = 1; i < text.length; i += 1)
-      if (Math.abs(text[i].oklch[0] - text[i - 1].oklch[0]) < FLAT_LIGHTNESS)
-        findings.push({
-          level: "note",
-          code: "flat-hierarchy",
-          mode,
-          colors: [text[i - 1].name, text[i].name],
-          message: `${text[i - 1].name} and ${text[i].name} look almost the same (lightness differs by less than ${FLAT_LIGHTNESS}), so they don't show a clear text hierarchy. Merge them or spread them apart.`
-        });
-    const feedbackColors2 = colors.filter((c) => c.kind === "feedback");
-    if (feedbackColors2.length >= 2) {
-      const report3 = checkCvd(Object.fromEntries(feedbackColors2.map((c) => [c.name, c.color])));
-      for (const pair of report3.failing)
-        findings.push({
-          level: "warning",
-          code: "cvd-clash",
-          mode,
-          colors: [pair.a, pair.b],
-          message: `${pair.a} and ${pair.b} are too similar for ${pair.vision === "normal" ? "typical vision" : `${pair.vision} color blindness`} (\u0394E ${pair.deltaE.toFixed(1)}).`
-        });
-    }
-  }
-  const names = Object.keys(modes);
-  for (let i = 0; i < names.length; i += 1)
-    for (let j = i + 1; j < names.length; j += 1) {
-      const [a, b2] = [modes[names[i]], modes[names[j]]];
-      for (const ca of a.colors) {
-        const cb = b2.colors.find((c) => c.name === ca.name);
-        if (!cb) continue;
-        if (ca.oklch[1] >= CHROMATIC && cb.oklch[1] >= CHROMATIC && hueGap(ca.oklch[2], cb.oklch[2]) > HUE_DRIFT)
-          findings.push({
-            level: "note",
-            code: "hue-drift",
-            colors: [ca.name],
-            message: `${ca.name} changes hue by ${hueGap(ca.oklch[2], cb.oklch[2]).toFixed(0)}\xB0 between ${names[i]} and ${names[j]}, so the brand may not look the same.`
-          });
-        const [light, dark] = a.background.oklch[0] >= b2.background.oklch[0] ? [ca, cb] : [cb, ca];
-        const darkMode = light === ca ? names[j] : names[i];
-        if (ca.kind === "text" && ca.on === "background" && dark.contrast < light.contrast * 0.9)
-          findings.push({
-            level: "note",
-            code: "weaker-dark-text",
-            mode: darkMode,
-            colors: [ca.name],
-            message: `${ca.name} has less contrast in ${darkMode} (${unit(formula, dark.contrast)}) than in the lighter mode (${unit(formula, light.contrast)}). Light text on dark looks weaker, so it usually needs as much contrast or more.`
-          });
-      }
-    }
-  return { formula, modes, findings };
-}
-var toName = (name) => strip(name).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "color";
-var STEP_DEFAULT_ROLES = ["text", "text-subtle", "text-disabled", "border", "border-strong", "accent", "accent-hover", "accent-active", "text-on-accent"];
-function settingsFromMode(analyzed, modeName, formula = "wcag2") {
-  const roleNames = {};
-  const skipped = [];
-  const used = /* @__PURE__ */ new Set(["surface"]);
-  const unique = (base) => {
-    let name = base;
-    for (let n2 = 2; used.has(name); n2 += 1) name = `${base}-${n2}`;
-    used.add(name);
-    return name;
-  };
-  const kept = analyzed.colors.filter((c) => {
-    if (c.on !== "background") {
-      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
-      return false;
-    }
-    return true;
-  });
-  for (const c of kept) roleNames[c.name] = unique(toName(c.name));
-  const neutralKeys = [analyzed.background, ...kept.filter((c) => c.oklch[1] < CHROMATIC)].sort((a, b2) => b2.oklch[0] - a.oklch[0]).map((c) => c.color).filter((color, i, all) => all.indexOf(color) === i);
-  const colors = {};
-  const neutral = unique("neutral");
-  colors[neutral] = neutralKeys.length === 1 ? neutralKeys[0] : neutralKeys;
-  const scaleOf = {};
-  for (const c of kept) {
-    if (c.oklch[1] < CHROMATIC) scaleOf[c.name] = neutral;
-    else {
-      const scale = unique(`${roleNames[c.name]}-key`);
-      colors[scale] = c.color;
-      scaleOf[c.name] = scale;
-    }
-  }
-  const steps = {};
-  const roles = {};
-  const minStep = formula === "apca" ? 0 : 1;
-  for (const c of kept) {
-    const role = roleNames[c.name];
-    steps[role] = Math.max(minStep, c.contrast);
-    roles[role] = { ref: `${scaleOf[c.name]}.${role}`, kind: c.kind === "on" ? "text" : c.kind };
-  }
-  for (const role of STEP_DEFAULT_ROLES) if (!(role in roles)) roles[role] = null;
-  const dark = analyzed.background.oklch[0] < 0.5;
-  const config = {
-    colors,
-    background: { color: neutral },
-    steps,
-    roles,
-    status: false,
-    ...formula === "apca" ? { formula } : { colorScaleType: "opaque" },
-    modes: {
-      [modeName]: {
-        backgroundLightness: Number(analyzed.background.oklch[0].toFixed(4)),
-        // An existing dark mode already has the contrast it was designed with; don't add more.
-        ...dark && formula === "wcag2" && { polarityCompensation: 0 }
-      }
-    }
-  };
-  return { config, roleNames, skipped };
+  return best?.name;
 }
 
-// src/analyze/read.ts
-var NOT_COLORS = /^(transparent|currentcolor|inherit|initial|unset|revert|none)$/i;
-var HSL_CHANNELS = /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/;
-function asColor(value) {
-  const text = value.trim();
-  if (!text || NOT_COLORS.test(text)) return void 0;
-  const candidate = HSL_CHANNELS.test(text) ? `hsl(${text})` : text;
-  try {
-    new Color(candidate);
-    return candidate;
-  } catch {
-    return void 0;
-  }
+// src/analyze/tokenList.ts
+var isTokenList = (data) => Array.isArray(data) && data.length > 0 && data.every((e) => e && typeof e === "object" && !Array.isArray(e) && "name" in e && ("value" in e || "$ref" in e));
+var nameRecord = (entry) => entry.name && typeof entry.name === "object" && !Array.isArray(entry.name) ? entry.name : void 0;
+var schemeOf = (entry) => {
+  const scheme2 = nameRecord(entry)?.colorScheme;
+  return typeof scheme2 === "string" ? scheme2 : void 0;
+};
+var isDeprecated = (entry) => {
+  const lifecycle = entry.lifecycle;
+  return Boolean(lifecycle && typeof lifecycle === "object" && lifecycle.deprecatedIn);
+};
+function entryName(entry) {
+  if (typeof entry.name === "string") return entry.name;
+  const record = nameRecord(entry);
+  if (!record) return void 0;
+  if (typeof record.legacyKey === "string") return record.legacyKey;
+  const parts = Object.entries(record).filter(([k]) => k !== "property" && k !== "colorScheme").flatMap(([, v]) => Array.isArray(v) ? v : [v]).filter((v) => typeof v === "string" || typeof v === "number").map(String);
+  const words = parts.filter((p2) => !/^\d+$/.test(p2));
+  const numbers = parts.filter((p2) => /^\d+$/.test(p2));
+  return [...words, ...numbers].join("-") || void 0;
 }
-function modeOf(stack) {
-  const text = stack.map((part) => part.startsWith("@") ? part : part.split(",")[0]).join(" ");
-  if (/prefers-contrast|\[data-contrast\s*=/i.test(text)) return void 0;
-  const named = NAMED.exec(text);
-  if (named) return named[1];
-  if (/prefers-color-scheme:\s*dark/i.test(text) || /(^|[\s,])\.dark\b/.test(text)) return "dark";
-  if (/prefers-color-scheme:\s*light/i.test(text) || /(^|[\s,])\.light\b/.test(text)) return "light";
-  if (stack.length === 0 || /(:root|@theme|^html\b|\bhtml\b|\bbody\b)/i.test(text)) return "";
-  return void 0;
-}
-var NAMED = /\[data-(?:theme|mode|color-scheme)\s*=\s*["']?([\w-]+)["']?\]/i;
-function readCss(text) {
-  const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
-  const modes = { "": {} };
-  let rootName;
-  const stack = [];
-  let start = 0;
-  for (let i = 0; i < css.length; i += 1) {
-    const ch = css[i];
-    if (ch === "{") {
-      stack.push(css.slice(start, i).trim());
-      start = i + 1;
-    } else if (ch === "}" || ch === ";") {
-      const declaration = /^\s*--([\w-]+)\s*:\s*([\s\S]+?)\s*(!important)?\s*$/.exec(css.slice(start, i));
-      const mode = declaration ? modeOf(stack) : void 0;
-      if (declaration && mode !== void 0) (modes[mode] ??= {})[declaration[1]] = declaration[2];
-      if (declaration && mode === "") rootName ??= NAMED.exec(stack.at(-1) ?? "")?.[1];
-      if (ch === "}") stack.pop();
-      start = i + 1;
-    }
-  }
-  return { modes, rootName };
-}
-function readJson(data) {
-  const flat = {};
-  const paths = /* @__PURE__ */ new Map();
-  const walk = (node, path2, type2) => {
-    if (typeof node === "string") {
-      flat[path2.join("-")] = node;
-      paths.set(path2.join("."), path2.join("-"));
-      return;
-    }
-    if (!node || typeof node !== "object" || Array.isArray(node)) return;
-    const record = node;
-    const ownType = typeof record.$type === "string" ? record.$type : type2;
-    if ("$value" in record) {
-      if (ownType && ownType !== "color") return;
-      const value = record.$value;
-      const name = path2.join("-");
-      paths.set(path2.join("."), name);
-      if (typeof value === "string") flat[name] = value;
-      else if (value && typeof value === "object") {
-        const { hex, colorSpace, components, alpha } = value;
-        const a = alpha !== void 0 ? ` / ${alpha}` : "";
-        if (typeof hex === "string" && alpha === void 0) flat[name] = hex;
-        else if (colorSpace && Array.isArray(components))
-          flat[name] = ["oklch", "oklab", "lab", "lch", "hsl", "hwb"].includes(colorSpace) ? `${colorSpace}(${components.join(" ")}${a})` : `color(${colorSpace} ${components.join(" ")}${a})`;
-      }
-      return;
-    }
-    for (const [key2, child] of Object.entries(record)) {
-      if (key2.startsWith("$")) continue;
-      walk(child, key2 === "DEFAULT" ? path2 : [...path2, key2], ownType);
-    }
+function readTokenList(list2) {
+  const entries = list2.filter((e) => !isDeprecated(e));
+  const byId = /* @__PURE__ */ new Map();
+  for (const entry of entries)
+    for (const id of [entry.conceptId, entry.uuid])
+      if (typeof id === "string") byId.set(id, [...byId.get(id) ?? [], entry]);
+  const schemes = [...new Set(entries.map(schemeOf).filter((s) => s !== void 0))];
+  const valueOf = (entry, scheme2, seen) => {
+    if (seen.has(entry)) return void 0;
+    seen.add(entry);
+    if (typeof entry.value === "string") return entry.value;
+    if (typeof entry.$ref !== "string") return void 0;
+    const targets = byId.get(entry.$ref) ?? [];
+    const target = targets.find((t) => schemeOf(t) === scheme2) ?? targets.find((t) => schemeOf(t) === void 0);
+    return target ? valueOf(target, scheme2, seen) : void 0;
   };
-  walk(data, []);
-  for (const [name, value] of Object.entries(flat)) {
-    const alias = /^\{([^}]+)\}$/.exec(value.trim());
-    if (alias) flat[name] = `var(--${paths.get(alias[1]) ?? alias[1].replace(/\./g, "-")})`;
-  }
-  return flat;
-}
-function resolve(values, name, seen = /* @__PURE__ */ new Set()) {
-  const value = values[name];
-  if (value === void 0 || seen.has(name)) return void 0;
-  seen.add(name);
-  const ref = /^var\(\s*--([\w-]+)\s*(?:,\s*([\s\S]+))?\)$/.exec(value.trim());
-  if (!ref) return value;
-  return resolve(values, ref[1], seen) ?? ref[2]?.trim();
-}
-var isDark = (color) => (Number(new Color(color).to("oklch").coords[0]) || 0) < 0.5;
-var BACKGROUND = /^(?:color-)?(bg|background|page|canvas|base|body|app-bg|background-default)$/i;
-function readProjectColors(text, kind) {
-  if (typeof text !== "string" || !text.trim()) throw new AnalyzeError("The project file is empty.");
-  const type2 = kind ?? (/^\s*[[{]/.test(text) ? "json" : "css");
-  let raw;
-  let rootName;
-  if (type2 === "json") {
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch (error) {
-      throw new AnalyzeError(`The colors file is not valid JSON: ${error.message}`);
-    }
-    raw = { "": readJson(data) };
-  } else ({ modes: raw, rootName } = readCss(text));
-  const skipped = /* @__PURE__ */ new Set();
   const modes = {};
-  for (const [mode, overrides] of Object.entries(raw)) {
-    const values = mode === "" ? overrides : { ...raw[""], ...overrides };
+  const resolved = /* @__PURE__ */ new Set();
+  for (const scheme2 of schemes.length ? schemes : [void 0]) {
     const colors = {};
-    for (const name2 of Object.keys(values)) {
-      const color = asColor(resolve(values, name2) ?? "");
-      if (color) colors[name2] = color;
-      else if (mode === "" || name2 in overrides) skipped.add(name2);
+    for (const entry of entries) {
+      const own = schemeOf(entry);
+      if (own !== void 0 && own !== scheme2) continue;
+      const name = entryName(entry);
+      if (!name) continue;
+      const value = valueOf(entry, scheme2, /* @__PURE__ */ new Set());
+      if (value !== void 0) {
+        colors[name] = value;
+        resolved.add(entry);
+      }
     }
-    if (Object.keys(colors).length === 0) continue;
-    let name = mode;
-    if (mode === "") {
-      const bg = Object.keys(colors).find((n2) => BACKGROUND.test(n2));
-      const guess = rootName ?? (bg ? isDark(colors[bg]) ? "dark" : "light" : "default");
-      name = guess in raw ? "default" : guess;
-    }
-    modes[name] = { colors };
+    modes[scheme2 ?? ""] = colors;
   }
-  const colorish = [...skipped].filter((n2) => /color|bg|background|fg|text|border|accent|brand|surface|ring|shadow/i.test(n2));
-  if (Object.keys(modes).length === 0) throw new AnalyzeError("No colors found. Give a CSS file with custom properties (such as --brand: #0066ff) or a colors JSON file.");
-  return { modes, skipped: colorish };
+  const refEntries = entries.filter((e) => typeof e.$ref === "string");
+  return { modes, unresolved: refEntries.filter((e) => !resolved.has(e)).length, refs: refEntries.length };
 }
 
 // src/output/into.ts
@@ -5279,16 +5029,39 @@ function fillTemplate(templateText, templateName, theme, options = {}) {
   if (missing.length) throw new IntoError(`No mode named ${missing.map((m) => `"${m}"`).join(", ")} in the settings. Modes: ${all.join(", ")}.`);
   const syntax = options.syntax ?? "keep";
   const unmatched = /* @__PURE__ */ new Set();
+  const leafs = leafColors(template);
+  const page = findBackgroundName(leafs.keys());
+  const pageColor = page && leafs.get(page)?.trim().toLowerCase();
+  const pages = new Set([...leafs].filter(([n2, v]) => n2 === page || pageColor && backgroundTier(n2) >= 0 && v.trim().toLowerCase() === pageColor).map(([n2]) => n2));
+  let filled = 0;
+  let listSkipped = 0;
   const files = modes.map((mode) => {
     const generated = theme.modes[mode];
     const roles = new Map(Object.entries(generated.roles).map(([name, role]) => [key(name), role]));
     const lookup = (path2) => {
       const name = path2.join("-");
       const last2 = path2.at(-1) ?? "";
-      if (BACKGROUND.test(key(name)) || BACKGROUND.test(last2)) return generated.background;
+      if (pages.has(name) || backgroundTier(key(name)) === 0 || backgroundTier(last2) === 0) return generated.background;
       return roles.get(key(name)) ?? roles.get(key(path2.filter((p2) => p2.toLowerCase() !== "color").join("-")));
     };
+    const scheme2 = /^dark/i.test(mode) ? "dark" : "light";
+    const fillEntry = (entry) => {
+      const name = entryName(entry);
+      const own = schemeOf(entry);
+      if (typeof entry.value !== "string" || !name || isDeprecated(entry) || own !== void 0 && own !== scheme2) {
+        listSkipped += 1;
+        return entry;
+      }
+      const value = lookup([name]);
+      if (!value) {
+        if (isColor(entry.value)) unmatched.add(name);
+        return entry;
+      }
+      filled += 1;
+      return { ...entry, value: inSyntax(entry.value, value, syntax) };
+    };
     const fill = (node, path2, type2) => {
+      if (isTokenList(node)) return node.map(fillEntry);
       if (!node || typeof node !== "object" || Array.isArray(node)) {
         if (typeof node !== "string" || /^\{.*\}$|^var\(/.test(node.trim())) return node;
         const value = lookup(path2);
@@ -5296,6 +5069,7 @@ function fillTemplate(templateText, templateName, theme, options = {}) {
           if (isColor(node)) unmatched.add(path2.join("."));
           return node;
         }
+        filled += 1;
         return inSyntax(node, value, syntax);
       }
       const record = node;
@@ -5309,6 +5083,7 @@ function fillTemplate(templateText, templateName, theme, options = {}) {
           unmatched.add(path2.join("."));
           return record;
         }
+        filled += 1;
         const $value = typeof original === "string" ? inSyntax(original, value, syntax) : objectValue(original, value, syntax);
         return { ...record, $value };
       }
@@ -5319,7 +5094,25 @@ function fillTemplate(templateText, templateName, theme, options = {}) {
     return { mode, name: fileFor(templateName, mode, all), text: `${JSON.stringify(fill(template, []), null, 2)}
 ` };
   });
+  if (filled === 0 && isTokenList(template))
+    throw new IntoError(
+      listSkipped > 0 ? "None of the list's colors could be filled: its entries point to other colors ($ref) or are for another color scheme. Use the list that holds the color values (such as the palette), or one with matching names." : "None of the list's color names match the generated colors, so the copies would be unchanged."
+    );
   return { files, unmatched: [...unmatched] };
+}
+function leafColors(node, path2 = [], out = /* @__PURE__ */ new Map()) {
+  if (isTokenList(node)) {
+    for (const entry of node) {
+      const name = entryName(entry);
+      if (name && !out.has(name)) out.set(name, typeof entry.value === "string" ? entry.value : "");
+    }
+  } else if (typeof node === "string") out.set(path2.join("-"), node);
+  else if (node && typeof node === "object" && !Array.isArray(node)) {
+    const record = node;
+    if ("$value" in record) out.set(path2.join("-"), typeof record.$value === "string" ? record.$value : "");
+    else for (const [k, child] of Object.entries(record)) if (!k.startsWith("$")) leafColors(child, k === "DEFAULT" ? path2 : [...path2, k], out);
+  }
+  return out;
 }
 function isColor(text) {
   try {
@@ -5342,7 +5135,7 @@ var DEFAULT_SCALE_COUNT = 21;
 var PaletteError = class extends Error {
 };
 var r = (v, d2 = 4) => Number(v.toFixed(d2));
-function oklchOf2(css) {
+function oklchOf(css) {
   const [l, c, h] = new Color(css).to("oklch").coords.map((v) => Number(v) || 0);
   return [l, c, h];
 }
@@ -5493,7 +5286,7 @@ function divergingHexes(first, second, count, backgroundL) {
   const middle = count % 2 === 1 ? [hexOf(ends(backgroundL)[0], NEUTRAL_CHROMA2, first[2])] : [];
   const hexes = [...steps(first).reverse(), ...middle, ...steps(second)];
   const inBand = (hex) => {
-    const l = oklchOf2(hex)[0];
+    const l = oklchOf(hex)[0];
     return l >= MIRROR_BAND[0] && l <= MIRROR_BAND[1];
   };
   const mirrored = Array.from({ length: side }, (_, i) => [i, count - 1 - i]).filter(([a, b2]) => inBand(hexes[a]) && inBand(hexes[b2]));
@@ -5520,7 +5313,7 @@ function generatePalette(input) {
   const [min, max] = LIMITS[kind];
   if (!Number.isInteger(count) || count < min || count > max) throw new PaletteError(`A ${kind} palette needs a count from ${min} to ${max}.`);
   const background = input.background ?? "#ffffff";
-  const backgroundL = oklchOf2(background)[0];
+  const backgroundL = oklchOf(background)[0];
   const keys = input.colors && input.colors.length > 0 ? input.colors : DEFAULT_KEYS[kind];
   const warnings = [];
   const notes = [];
@@ -5530,7 +5323,7 @@ function generatePalette(input) {
   let ordered;
   const checked = count <= MAX_CLASSES ? Array.from({ length: count }, (_, i) => i) : [...new Set(Array.from({ length: CHECKED_CLASSES }, (_, k) => Math.round(k * (count - 1) / (CHECKED_CLASSES - 1))))];
   const neighbors = (indices) => indices.slice(1).map((index, i) => [indices[i], index]);
-  const lightnessMoves = (a, b2) => backgroundL < 0.5 ? b2 > a : b2 < a;
+  const lightnessMoves2 = (a, b2) => backgroundL < 0.5 ? b2 > a : b2 < a;
   if (kind === "categorical") {
     if (keys.length > count) throw new PaletteError(`You gave ${keys.length} colors for a ${count}-color palette.`);
     ({ hexes, pairs } = categorical(count, keys, background, input.minContrast ?? 3, warnings));
@@ -5538,13 +5331,13 @@ function generatePalette(input) {
     if (count > 8) warnings.push(`${count} categories are hard to tell apart by color alone. Group small ones into "Other", or label the series directly.`);
   } else if (kind === "sequential") {
     if (keys.length < 1 || keys.length > 2) throw new PaletteError("A sequential palette takes one key color, or two to run between.");
-    hexes = evenlyDifferent(path(keys.map(oklchOf2), backgroundL, SEQUENTIAL_SPIN), count);
+    hexes = evenlyDifferent(path(keys.map(oklchOf), backgroundL, SEQUENTIAL_SPIN), count);
     pairs = neighbors(checked);
-    const ls = hexes.map((h) => oklchOf2(h)[0]);
-    ordered = ls.every((l, i) => i === 0 || lightnessMoves(ls[i - 1], l));
+    const ls = hexes.map((h) => oklchOf(h)[0]);
+    ordered = ls.every((l, i) => i === 0 || lightnessMoves2(ls[i - 1], l));
   } else {
     if (keys.length !== 2) throw new PaletteError("A diverging palette takes two key colors, one for each end.");
-    const [first, second] = keys.map(oklchOf2);
+    const [first, second] = keys.map(oklchOf);
     const separated = separateEnds(first, second, count, backgroundL);
     if (separated?.moved)
       notes.push(
@@ -5555,9 +5348,9 @@ function generatePalette(input) {
     hexes = built.hexes;
     pairs = neighbors(checked);
     pairs.push(...built.mirrored.filter(([a]) => checked.includes(a)));
-    const ls = hexes.map((h) => oklchOf2(h)[0]);
+    const ls = hexes.map((h) => oklchOf(h)[0]);
     const mid = (count - 1) / 2;
-    ordered = ls.every((l, i) => i === 0 || i - 1 < mid && i > mid || (i <= mid ? lightnessMoves(l, ls[i - 1]) : lightnessMoves(ls[i - 1], l)));
+    ordered = ls.every((l, i) => i === 0 || i - 1 < mid && i > mid || (i <= mid ? lightnessMoves2(l, ls[i - 1]) : lightnessMoves2(ls[i - 1], l)));
   }
   const closest = closestPair(hexes.map(labsOf), pairs);
   if (closest.deltaE < required)
@@ -5569,7 +5362,7 @@ function generatePalette(input) {
     kind,
     background,
     colors: hexes.map((hex, i) => {
-      const [l, c, h] = oklchOf2(hex);
+      const [l, c, h] = oklchOf(hex);
       return { hex, oklch: [r(l), r(c), r(h, 2)], contrast: r(contrast(hex, background), 2), ...kind !== "categorical" && { stop: r(i / (count - 1)) } };
     }),
     checks: { closest, required, ...ordered !== void 0 && { ordered } },
@@ -5761,7 +5554,7 @@ function hexOf2(css) {
   const srgb = new Color(css).toGamut({ space: "srgb", method: "css" }).to("srgb");
   return `#${srgb.coords.map((c) => Math.round(Math.min(1, Math.max(0, Number(c) || 0)) * 255).toString(16).padStart(2, "0")).join("")}`;
 }
-function oklchOf3(css) {
+function oklchOf2(css) {
   const [l, c, h] = new Color(css).to("oklch").coords.map(Number);
   const chroma = Number.isFinite(c) ? c : 0;
   return [round2(l, 4), round2(chroma, 4), chroma < 1e-4 || !Number.isFinite(h) ? 0 : round2(h, 2)];
@@ -5771,7 +5564,7 @@ function colorValue(css, contrast2, target) {
   return {
     css,
     hex: hexOf2(css),
-    oklch: oklchOf3(css),
+    oklch: oklchOf2(css),
     contrast: floor4(contrast2),
     target: round2(target, 4),
     ...capped && { capped: true }
@@ -5955,7 +5748,7 @@ function generateRoles(roles, ctx) {
     for (const distance3 of candidates) {
       const surfaces = fillAt(role, distance3, step2, floor);
       const on = pickOn(surfaces, minimum);
-      const cost = Math.abs(oklchOf3(surfaces[0].css)[0] - brand);
+      const cost = Math.abs(oklchOf2(surfaces[0].css)[0] - brand);
       if (on.passes && (!best || cost < best.cost)) best = { distance: distance3, cost, min: on.min };
       if (!fallback || on.min > fallback.min) fallback = { distance: distance3, min: on.min };
     }
@@ -5988,11 +5781,9 @@ function generateRoles(roles, ctx) {
   const fillFloor = (role) => subtle.has(role.base ?? role.name) ? subtleFloor : floorOf(role);
   const spaced = generated.filter((r2) => !r2.base && r2.kind !== "on" && r2.kind !== "tint" && !subtle.has(r2.name) && r2.name in distances);
   if (ctx.spacing !== false && spaced.length > 0) {
-    const result = snapToSteps(
-      spaced.map((r2) => ({ id: r2.name, distance: distances[r2.name], floor: scale.distanceFor(floorOf(r2)) })),
-      scale.maxDistance,
-      typeof ctx.spacing === "number" ? ctx.spacing : void 0
-    );
+    const item = (r2) => ({ id: r2.name, distance: distances[r2.name], floor: scale.distanceFor(floorOf(r2)) });
+    const groups = [spaced.filter((r2) => r2.kind === "text"), spaced.filter((r2) => r2.kind !== "text")].filter((g2) => g2.length > 0);
+    const result = snapToSteps(groups.map((g2) => g2.map(item)), scale.maxDistance, typeof ctx.spacing === "number" ? ctx.spacing : void 0);
     step = result.step;
     Object.assign(distances, result.distances);
     for (const accent of accents.filter((a) => !subtle.has(a.name))) {
@@ -6698,6 +6489,221 @@ function feedbackColors(brand, options = {}) {
   return { modes, warnings: theme.warnings, issues: theme.issues };
 }
 
+// src/analyze/analyze.ts
+var AnalyzeError = class extends Error {
+};
+var ALIASES = [
+  [/(^|-)(danger|destructive|critical|negative|error|success|positive|warning|caution|info|notice)$/i, "feedback"],
+  [/(^|-)(fg|foreground|muted|body|heading|title|label|copy|ink|subtle)($|-)/i, "text"],
+  [/(^|-)(bg|surface|canvas|card|panel|page|sunken|raised|overlay)($|-)/i, "tint"],
+  [/(stroke|line|separator|ring|edge)/i, "border"]
+];
+var ON_SUFFIX = /^(.+)-(ink|fg|foreground|text|contrast|label)$/i;
+var FLAT_LIGHTNESS = 0.04;
+var HUE_DRIFT = 15;
+var CHROMATIC = 0.04;
+var strip = (name) => name.replace(/^-+/, "").replace(/^color-/i, "");
+function oklchOf3(color) {
+  const [l, c, h] = new Color(color).to("oklch").coords.map((v) => Number(v) || 0);
+  return [Number(l.toFixed(4)), Number(c.toFixed(4)), Number(h.toFixed(2))];
+}
+function guessKind(name, names) {
+  const plain = strip(name).toLowerCase();
+  const pair = pairOf(plain);
+  if (pair) return { kind: "on", on: [...names].find((n2) => strip(n2).toLowerCase() === pair) };
+  const suffix = ON_SUFFIX.exec(plain);
+  const base = suffix && [...names].find((n2) => strip(n2).toLowerCase() === suffix[1]);
+  if (base) return { kind: "on", on: base };
+  if (FEEDBACK_NAMES.includes(plain)) return { kind: "feedback" };
+  const kind = inferKind(plain);
+  if (kind !== "accent") return { kind };
+  return { kind: ALIASES.find(([pattern]) => pattern.test(plain))?.[1] ?? "accent" };
+}
+function hueGap(a, b2) {
+  const d2 = Math.abs(a - b2) % 360;
+  return d2 > 180 ? 360 - d2 : d2;
+}
+function readColor(name, value) {
+  try {
+    return { color: value, oklch: oklchOf3(value) };
+  } catch {
+    throw new AnalyzeError(`"${name}" is "${value}", which doesn't look like a CSS color.`);
+  }
+}
+function findBackground(mode, input) {
+  const colors = Object.fromEntries(Object.entries(input.colors).map(([n2, v]) => [n2, typeof v === "string" ? v : v.color]));
+  if (input.background !== void 0) {
+    if (input.background in colors) return { name: input.background, color: colors[input.background] };
+    return { color: input.background };
+  }
+  const name = findBackgroundName(Object.keys(colors));
+  if (!name) throw new AnalyzeError(`Mode "${mode}" needs a background: add "background" (a color, or the name of one of its colors).`);
+  return { name, color: colors[name] };
+}
+function analyzeMode(mode, input, formula) {
+  if (!input || typeof input.colors !== "object" || Object.keys(input.colors).length === 0)
+    throw new AnalyzeError(`Mode "${mode}" needs at least one color in "colors".`);
+  const found = findBackground(mode, input);
+  const background = { ...found, ...readColor(found.name ?? "background", found.color) };
+  const names = new Set(Object.keys(input.colors));
+  const values = {};
+  for (const [name, value] of Object.entries(input.colors)) values[name] = typeof value === "string" ? value : value?.color;
+  const colors = [];
+  for (const [name, value] of Object.entries(input.colors)) {
+    if (name === background.name) continue;
+    const { color, oklch } = readColor(name, values[name]);
+    const guess = guessKind(name, names);
+    const kind = typeof value === "object" && value.kind || guess.kind;
+    const on = typeof value === "object" && value.on || guess.on;
+    if (on !== void 0 && !(on in values) && on !== "background")
+      throw new AnalyzeError(`"${name}" sits on "${on}", which isn't one of the colors in mode "${mode}".`);
+    const under = on && on !== "background" ? values[on] : background.color;
+    const measured = contrast(color, under, formula);
+    const floor = ROLE_FLOORS[formula][kind] ?? 0;
+    colors.push({
+      name,
+      color,
+      kind,
+      on: on ?? "background",
+      contrast: Number(measured.toFixed(2)),
+      floor,
+      passes: measured >= floor,
+      safeFor: safeFor(measured, formula),
+      oklch
+    });
+  }
+  return { background, colors };
+}
+var unit = (formula, value) => formula === "apca" ? `Lc ${value}` : `${value}:1`;
+function analyzeColors(input) {
+  const formula = input.formula ?? "wcag2";
+  if (!input?.modes || typeof input.modes !== "object" || Object.keys(input.modes).length === 0)
+    throw new AnalyzeError('Give at least one mode, for example: { "modes": { "light": { "colors": { "bg": "#fff", "text": "#222" } } } }');
+  const modes = {};
+  for (const [mode, value] of Object.entries(input.modes)) modes[mode] = analyzeMode(mode, value, formula);
+  const findings = [];
+  for (const [mode, { colors }] of Object.entries(modes)) {
+    for (const c of colors)
+      if (!c.passes)
+        findings.push({
+          level: "warning",
+          code: "below-floor",
+          mode,
+          colors: [c.name],
+          message: `${c.name} (${c.kind}) has ${unit(formula, c.contrast)} on ${c.on}; it needs at least ${unit(formula, c.floor)}.`
+        });
+    const text = colors.filter((c) => c.kind === "text" && c.on === "background").sort((a, b2) => a.oklch[0] - b2.oklch[0]);
+    for (let i = 1; i < text.length; i += 1)
+      if (Math.abs(text[i].oklch[0] - text[i - 1].oklch[0]) < FLAT_LIGHTNESS)
+        findings.push({
+          level: "note",
+          code: "flat-hierarchy",
+          mode,
+          colors: [text[i - 1].name, text[i].name],
+          message: `${text[i - 1].name} and ${text[i].name} look almost the same (lightness differs by less than ${FLAT_LIGHTNESS}), so they don't show a clear text hierarchy. Merge them or spread them apart.`
+        });
+    const feedbackColors2 = colors.filter((c) => c.kind === "feedback");
+    if (feedbackColors2.length >= 2) {
+      const report3 = checkCvd(Object.fromEntries(feedbackColors2.map((c) => [c.name, c.color])));
+      for (const pair of report3.failing)
+        findings.push({
+          level: "warning",
+          code: "cvd-clash",
+          mode,
+          colors: [pair.a, pair.b],
+          message: `${pair.a} and ${pair.b} are too similar for ${pair.vision === "normal" ? "typical vision" : `${pair.vision} color blindness`} (\u0394E ${pair.deltaE.toFixed(1)}).`
+        });
+    }
+  }
+  const names = Object.keys(modes);
+  for (let i = 0; i < names.length; i += 1)
+    for (let j = i + 1; j < names.length; j += 1) {
+      const [a, b2] = [modes[names[i]], modes[names[j]]];
+      for (const ca of a.colors) {
+        const cb = b2.colors.find((c) => c.name === ca.name);
+        if (!cb) continue;
+        if (ca.oklch[1] >= CHROMATIC && cb.oklch[1] >= CHROMATIC && hueGap(ca.oklch[2], cb.oklch[2]) > HUE_DRIFT)
+          findings.push({
+            level: "note",
+            code: "hue-drift",
+            colors: [ca.name],
+            message: `${ca.name} changes hue by ${hueGap(ca.oklch[2], cb.oklch[2]).toFixed(0)}\xB0 between ${names[i]} and ${names[j]}, so the brand may not look the same.`
+          });
+        const [light, dark] = a.background.oklch[0] >= b2.background.oklch[0] ? [ca, cb] : [cb, ca];
+        const darkMode = light === ca ? names[j] : names[i];
+        if (ca.kind === "text" && ca.on === "background" && dark.contrast < light.contrast * 0.9)
+          findings.push({
+            level: "note",
+            code: "weaker-dark-text",
+            mode: darkMode,
+            colors: [ca.name],
+            message: `${ca.name} has less contrast in ${darkMode} (${unit(formula, dark.contrast)}) than in the lighter mode (${unit(formula, light.contrast)}). Light text on dark looks weaker, so it usually needs as much contrast or more.`
+          });
+      }
+    }
+  return { formula, modes, findings };
+}
+var toName = (name) => strip(name).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "color";
+var STEP_DEFAULT_ROLES = ["text", "text-subtle", "text-disabled", "border", "border-strong", "accent", "accent-hover", "accent-active", "text-on-accent"];
+function settingsFromMode(analyzed, modeName, formula = "wcag2") {
+  const roleNames = {};
+  const skipped = [];
+  const used = /* @__PURE__ */ new Set(["surface"]);
+  const unique = (base) => {
+    let name = base;
+    for (let n2 = 2; used.has(name); n2 += 1) name = `${base}-${n2}`;
+    used.add(name);
+    return name;
+  };
+  const kept = analyzed.colors.filter((c) => {
+    if (c.on !== "background") {
+      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
+      return false;
+    }
+    return true;
+  });
+  for (const c of kept) roleNames[c.name] = unique(toName(c.name));
+  const neutralKeys = [analyzed.background, ...kept.filter((c) => c.oklch[1] < CHROMATIC)].sort((a, b2) => b2.oklch[0] - a.oklch[0]).map((c) => c.color).filter((color, i, all) => all.indexOf(color) === i);
+  const colors = {};
+  const neutral = unique("neutral");
+  colors[neutral] = neutralKeys.length === 1 ? neutralKeys[0] : neutralKeys;
+  const scaleOf = {};
+  for (const c of kept) {
+    if (c.oklch[1] < CHROMATIC) scaleOf[c.name] = neutral;
+    else {
+      const scale = unique(`${roleNames[c.name]}-key`);
+      colors[scale] = c.color;
+      scaleOf[c.name] = scale;
+    }
+  }
+  const steps = {};
+  const roles = {};
+  const minStep = formula === "apca" ? 0 : 1;
+  for (const c of kept) {
+    const role = roleNames[c.name];
+    steps[role] = Math.max(minStep, c.contrast);
+    roles[role] = { ref: `${scaleOf[c.name]}.${role}`, kind: c.kind === "on" ? "text" : c.kind };
+  }
+  for (const role of STEP_DEFAULT_ROLES) if (!(role in roles)) roles[role] = null;
+  const dark = analyzed.background.oklch[0] < 0.5;
+  const config = {
+    colors,
+    background: { color: neutral },
+    steps,
+    roles,
+    status: false,
+    ...formula === "apca" ? { formula } : { colorScaleType: "opaque" },
+    modes: {
+      [modeName]: {
+        backgroundLightness: Number(analyzed.background.oklch[0].toFixed(4)),
+        // An existing dark mode already has the contrast it was designed with; don't add more.
+        ...dark && formula === "wcag2" && { polarityCompensation: 0 }
+      }
+    }
+  };
+  return { config, roleNames, skipped };
+}
+
 // src/analyze/convert.ts
 var VISIBLE_DRIFT = 2;
 var DARK_BACKGROUND = 0.15;
@@ -6747,10 +6753,194 @@ function convertTheme(input) {
   };
 }
 
+// src/analyze/read.ts
+var NOT_COLORS = /^(transparent|currentcolor|inherit|initial|unset|revert|none)$/i;
+var HSL_CHANNELS = /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/;
+function asColor(value) {
+  const text = value.trim();
+  if (!text || NOT_COLORS.test(text)) return void 0;
+  const candidate = HSL_CHANNELS.test(text) ? `hsl(${text})` : text;
+  try {
+    new Color(candidate);
+    return candidate;
+  } catch {
+    return void 0;
+  }
+}
+function modeOf(stack) {
+  const text = stack.map((part) => part.startsWith("@") ? part : part.split(",")[0]).join(" ");
+  if (/prefers-contrast|\[data-contrast\s*=/i.test(text)) return void 0;
+  const named = NAMED.exec(text);
+  if (named) return named[1];
+  const variant = /(?:^|[\s>])\.((light|dark)-[\w-]+)(?![\w-])/.exec(text);
+  if (variant) return /^(light|dark)-(theme|mode|scheme)$/i.test(variant[1]) ? variant[2] : variant[1];
+  if (/prefers-color-scheme:\s*dark/i.test(text) || /(^|[\s,>])\.dark(?![\w-])/.test(text)) return "dark";
+  if (/prefers-color-scheme:\s*light/i.test(text) || /(^|[\s,>])\.light(?![\w-])/.test(text)) return "light";
+  if (stack.length === 0 || /(:root|@theme|^html\b|\bhtml\b|\bbody\b)/i.test(text)) return "";
+  return void 0;
+}
+var NAMED = /\[data-(?:theme|mode|color-scheme)\s*=\s*["']?([\w-]+)["']?\]/i;
+function readCss(text) {
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  const modes = { "": {} };
+  let rootName;
+  const stack = [];
+  let start = 0;
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i];
+    if (ch === "{") {
+      stack.push(css.slice(start, i).trim());
+      start = i + 1;
+    } else if (ch === "}" || ch === ";") {
+      const declaration = /^\s*--([\w-]+)\s*:\s*([\s\S]+?)\s*(!important)?\s*$/.exec(css.slice(start, i));
+      const mode = declaration ? modeOf(stack) : void 0;
+      if (declaration && mode !== void 0) (modes[mode] ??= {})[declaration[1]] = declaration[2];
+      if (declaration && mode === "") rootName ??= NAMED.exec(stack.at(-1) ?? "")?.[1];
+      if (ch === "}") stack.pop();
+      start = i + 1;
+    }
+  }
+  return { modes, rootName };
+}
+var KINDS = ["text", "icon", "border", "divider", "accent", "feedback", "tint", "on"];
+function describedColor(record) {
+  const keys = Object.keys(record);
+  if (typeof record.color !== "string" || !keys.some((k) => k === "kind" || k === "on")) return void 0;
+  if (keys.some((k) => !["color", "kind", "on"].includes(k))) return void 0;
+  if (record.kind !== void 0 && !KINDS.includes(record.kind))
+    throw new AnalyzeError(`Unknown kind "${String(record.kind)}" for color ${record.color}. Use one of: ${KINDS.join(", ")}.`);
+  return { color: record.color, kind: record.kind, on: typeof record.on === "string" ? record.on : void 0 };
+}
+function readJson(data) {
+  const flat = {};
+  const described = {};
+  const paths = /* @__PURE__ */ new Map();
+  const walk = (node, path2, type2) => {
+    if (typeof node === "string") {
+      flat[path2.join("-")] = node;
+      paths.set(path2.join("."), path2.join("-"));
+      return;
+    }
+    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    const record = node;
+    const entry = describedColor(record);
+    if (entry) {
+      const name = path2.join("-");
+      flat[name] = entry.color;
+      paths.set(path2.join("."), name);
+      described[name] = { kind: entry.kind, on: entry.on?.replace(/\./g, "-") };
+      return;
+    }
+    const ownType = typeof record.$type === "string" ? record.$type : type2;
+    if ("$value" in record) {
+      if (ownType && ownType !== "color") return;
+      const value = record.$value;
+      const name = path2.join("-");
+      paths.set(path2.join("."), name);
+      if (typeof value === "string") flat[name] = value;
+      else if (value && typeof value === "object") {
+        const { hex, colorSpace, components, alpha } = value;
+        const a = alpha !== void 0 ? ` / ${alpha}` : "";
+        if (typeof hex === "string" && alpha === void 0) flat[name] = hex;
+        else if (colorSpace && Array.isArray(components))
+          flat[name] = ["oklch", "oklab", "lab", "lch", "hsl", "hwb"].includes(colorSpace) ? `${colorSpace}(${components.join(" ")}${a})` : `color(${colorSpace} ${components.join(" ")}${a})`;
+      }
+      return;
+    }
+    for (const [key2, child] of Object.entries(record)) {
+      if (key2.startsWith("$")) continue;
+      walk(child, key2 === "DEFAULT" ? path2 : [...path2, key2], ownType);
+    }
+  };
+  walk(data, []);
+  for (const [name, value] of Object.entries(flat)) {
+    const alias = /^\{([^}]+)\}$/.exec(value.trim());
+    if (alias) flat[name] = `var(--${paths.get(alias[1]) ?? alias[1].replace(/\./g, "-")})`;
+  }
+  return { flat, described };
+}
+var MODE_KEY = /^(light|dark)([-_].+)?$/i;
+function modeSets(data) {
+  const isModes = (node) => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+    const entries = Object.entries(node);
+    return entries.length >= 2 && entries.every(([k, v]) => MODE_KEY.test(k) && v && typeof v === "object" && !Array.isArray(v) && !("$value" in v));
+  };
+  const found = isModes(data) ? data : data && typeof data === "object" && !Array.isArray(data) ? Object.values(data).find(isModes) : void 0;
+  if (!found) return void 0;
+  return Object.entries(found).map(([mode, node]) => [mode, node.colors && typeof node.colors === "object" ? node.colors : node]);
+}
+function resolve(values, name, seen = /* @__PURE__ */ new Set()) {
+  const value = values[name];
+  if (value === void 0 || seen.has(name)) return void 0;
+  seen.add(name);
+  const ref = /^var\(\s*--([\w-]+)\s*(?:,\s*([\s\S]+))?\)$/.exec(value.trim());
+  if (!ref) return value;
+  return resolve(values, ref[1], seen) ?? ref[2]?.trim();
+}
+var isDark = (color) => (Number(new Color(color).to("oklch").coords[0]) || 0) < 0.5;
+function readProjectColors(text, kind) {
+  if (typeof text !== "string" || !text.trim()) throw new AnalyzeError("The project file is empty.");
+  const type2 = kind ?? (/^\s*[[{]/.test(text) ? "json" : "css");
+  let raw;
+  let rootName;
+  let described = {};
+  if (type2 === "json") {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      throw new AnalyzeError(`The colors file is not valid JSON: ${error.message}`);
+    }
+    if (isTokenList(data)) {
+      const list2 = readTokenList(data);
+      if (list2.refs > 0 && list2.unresolved > list2.refs / 2)
+        throw new AnalyzeError(
+          `${list2.unresolved} of the list's ${list2.refs} colors point to colors that aren't in this file. Join the files they point to into one list first, for example: jq -s add aliases.json palette.json > all.json`
+        );
+      raw = { "": {}, ...list2.modes };
+    } else {
+      const multi = modeSets(data);
+      raw = { "": {} };
+      for (const [mode, node] of multi ?? [["", data]]) {
+        const json = readJson(node);
+        raw[mode] = { ...raw[mode], ...json.flat };
+        described = { ...described, ...json.described };
+      }
+    }
+  } else ({ modes: raw, rootName } = readCss(text));
+  const skipped = /* @__PURE__ */ new Set();
+  const modes = {};
+  for (const [mode, overrides] of Object.entries(raw)) {
+    const values = mode === "" ? overrides : { ...raw[""], ...overrides };
+    const colors = {};
+    for (const name2 of Object.keys(values)) {
+      const color = asColor(resolve(values, name2) ?? "");
+      const info = described[name2];
+      if (color && info) colors[name2] = { color, ...info.kind && { kind: info.kind }, ...info.on && { on: info.on } };
+      else if (color) colors[name2] = color;
+      else if (mode === "" || name2 in overrides) skipped.add(name2);
+    }
+    if (Object.keys(colors).length === 0) continue;
+    let name = mode;
+    if (mode === "") {
+      const bg = findBackgroundName(Object.keys(colors));
+      const value = bg ? colors[bg] : void 0;
+      const guess = rootName ?? (value ? isDark(typeof value === "string" ? value : value.color) ? "dark" : "light" : "default");
+      name = guess in raw ? "default" : guess;
+    }
+    modes[name] = { colors };
+  }
+  const colorish = [...skipped].filter((n2) => /color|bg|background|fg|text|border|accent|brand|surface|ring|shadow/i.test(n2));
+  if (Object.keys(modes).length === 0) throw new AnalyzeError("No colors found. Give a CSS file with custom properties (such as --brand: #0066ff) or a colors JSON file.");
+  return { modes, skipped: colorish };
+}
+
 // src/core/operations.ts
 var OperationError = class extends Error {
 };
 var FORMATS2 = ["css", "tailwind", "dtcg", "json"];
+var MAX_INPUT_CHARS = 5e6;
 var toIssue = ({ level, code, mode, colors, message }) => ({ level, code, mode, colors, message });
 function readColors(fn) {
   try {
@@ -6852,14 +7042,14 @@ function cvdCheck(input) {
     ...!output.pass && { failed: `${count} pair${count === 1 ? " is" : "s are"} too similar (needs a difference of ${required}).` }
   };
 }
-var analyzeErrors = (fn) => {
+var analyzeErrors = (fn) => readColors(() => {
   try {
-    return readColors(fn);
+    return fn();
   } catch (error) {
     if (error instanceof AnalyzeError) throw new OperationError(error.message);
     throw error;
   }
-};
+});
 var findingIssues = (findings) => findings.map(({ level, code, mode, colors, message }) => ({ level, code, mode, colors, message }));
 function readSource(input) {
   if (input.kind !== void 0 && input.kind !== "css" && input.kind !== "json") throw new OperationError('kind must be "css" or "json".');
@@ -6910,7 +7100,7 @@ function checkPairs(input) {
   const read = input.source !== void 0 ? readSource(input) : { modes: {}, issues: [] };
   const modes = Object.keys(read.modes).length ? Object.entries(read.modes).map(([name, mode]) => {
     const colors = mode.colors;
-    const page = mode.background ?? Object.keys(colors).find((n2) => BACKGROUND.test(n2));
+    const page = mode.background ?? findBackgroundName(Object.keys(colors));
     return [name, { ...page && { "": page }, ...colors }];
   }) : [[void 0, {}]];
   const results = [];
@@ -7021,7 +7211,7 @@ Usage:
       Read existing colors and report each one's job, contrast, safe uses, and problems.
       The file can be the project's CSS (custom properties, Tailwind @theme, dark blocks),
       design tokens or a colors JSON object, or: { "modes": { "light": { "colors": { "--text": "#222", "--bg": "#fff" } } } }
-  chromagentic convert <file | -> [--to dark|light] [--from <mode>] [--background <color or name>] [--out theme.json]
+  chromagentic convert <file | -> [--to dark|light] [--from <mode>] [--background <color or name>] [--formula wcag2|apca] [--out theme.json]
       Add a mode to a hand-made theme while keeping the original mode as it is.
       The file can be the project's CSS or tokens, or: { "from": { "name": "light", "colors": { \u2026 } }, "to": "dark" }
       --out writes the settings, ready for "chromagentic generate".
@@ -7080,15 +7270,23 @@ var report2 = (out, result) => {
 };
 async function readText(path2, io, what) {
   const label = path2 === "-" ? "standard input" : `"${path2}"`;
+  const tooBig = new CliError(`The ${what} ${label} is larger than ${MAX_INPUT_CHARS / 1e6} MB, too big to be a color file.`);
+  let text;
   try {
     if (path2 === "-") {
       if (!io.stdin) throw new Error();
-      return await io.stdin();
+      text = await io.stdin();
+    } else {
+      const full = resolve2(io.cwd, path2);
+      if ((await stat(full)).size > MAX_INPUT_CHARS) throw tooBig;
+      text = await readFile(full, "utf8");
     }
-    return await readFile(resolve2(io.cwd, path2), "utf8");
-  } catch {
+  } catch (error) {
+    if (error === tooBig) throw tooBig;
     throw new CliError(`Can't read the ${what} ${label}. Check the path and try again.`);
   }
+  if (text.length > MAX_INPUT_CHARS) throw tooBig;
+  return text;
 }
 async function readColorsInput(path2, io, key2) {
   const text = await readText(path2, io, "colors file");
@@ -7166,7 +7364,7 @@ async function generateInto(settings, values, io, out) {
   report2(out, result);
   const templatePath = resolve2(io.cwd, values.into);
   const modes = values.modes?.split(",").map((m) => m.trim()).filter(Boolean);
-  const filled = fillTemplate(await readFile(templatePath, "utf8"), basename(templatePath), result.theme, { modes, syntax });
+  const filled = fillTemplate(await readText(values.into, io, "token file"), basename(templatePath), result.theme, { modes, syntax });
   const folder = values.out ? resolve2(io.cwd, values.out) : dirname(templatePath);
   await mkdir(folder, { recursive: true });
   for (const file of filled.files) {

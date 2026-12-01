@@ -1,5 +1,39 @@
 # Changelog
 
+Versions follow [semantic versioning](https://semver.org). From 1.0, what counts as a breaking change is defined in [docs/STABILITY.md](docs/STABILITY.md).
+
+## Unreleased
+
+**Getting ready for 1.0**
+- The JavaScript API no longer exports internal tuning values: `DEFAULT_WCAG_STEPS`, `DEFAULT_APCA_STEPS`, `DEFAULT_POLARITY`, `DEFAULT_MODES`, `DEFAULT_APCA_MODES`, `DEFAULT_SURFACES`, `DEFAULT_STATUS`, `FEEDBACK_HUES`, `MIN_FEEDBACK_DELTA_E`, `VISIBLE_DRIFT`, and `guessKind`. **(breaking)**
+- New [stability policy](docs/STABILITY.md): what 1.0 promises to keep, and what may still change (exact color values).
+- A contract test (`tests/contract.test.ts`) guards the API exports, every CLI command and flag, the `--json` report and exit codes, and every MCP tool and its inputs.
+- `convert --formula` is now listed in `--help`.
+- The engine reference explains when to use `needs`, `roles`, or `steps`.
+- New `SECURITY.md`, `CONTRIBUTING.md`, and issue templates.
+- Files larger than 5 MB are refused by the CLI (including `--into` and standard input) and the MCP server.
+- Fix: `analyze` and `convert` messages such as "No colors found" no longer start with "That doesn't look like a CSS color."
+- Security: updated `cross-spawn` (used by the MCP library) to a version without a known critical problem.
+- CI runs on Ubuntu, macOS and Windows, audits runtime dependencies, and Dependabot proposes updates.
+- New [upgrade guide](docs/UPGRADING.md) and [troubleshooting page](docs/TROUBLESHOOTING.md).
+
+**Reading design systems** (from testing against Spectrum, Material 3 and Radix)
+- The page background is found under more names: `background-base-color`, `surface`, `md-sys-color-surface`, or a neutral scale's step 1 (`gray-1`). `analyze`, `check-pairs` and `--into` share one list, so dark `--into` files get the right page.
+- CSS classes like `.light-high-contrast` are now modes of their own instead of overwriting `.light`; `.dark-theme` counts as dark.
+- JSON with one colors object per mode (Material Theme Builder's `schemes`) and token lists (Spectrum's arrays, with links followed for each color scheme) can be read.
+- `--into` fills token lists by name and color scheme, and stops with a clear message when nothing in the file could be filled instead of writing unchanged copies.
+
+**Text levels** **(color output changes)**
+- Named roles: `text` now uses the "strong" level (≈7.5:1 on every surface, about 11:1 on a white page instead of 15–16:1). Only `text-primary` and `text-strongest` use the strongest level. To keep the old look, set `"text": { "tier": "strongest" }`.
+- Text levels on the same color are kept at least ×1.4 apart (+10 Lc in APCA), not only when they would share a color.
+- Even spacing gives text its own ladder (with one shared step), so a link or accent no longer pushes `text-muted` and `text-subtle` up and squeezes main text.
+
+**Feedback colors** **(color output changes)**
+- Feedback colors that were too close for color-blind people (for example error and success with a green brand) are now kept apart: the search tries every color's hue together, not only lightness, and repeats while that helps. No color's contrast is lowered to do it.
+
+**Reading project colors**
+- In a colors JSON file given to `analyze` or `convert`, an entry like `{ "color": "#8a8a8a", "kind": "text", "on": "card" }` now says what the color is for, instead of being read as a color named `…-color`. An unknown `kind` is an error.
+
 ## 0.4.0-alpha.1
 
 **MCP server**
@@ -13,7 +47,7 @@
 - Regular modes now sit closer to the WCAG minimums: in a color guide, body text aims at the "strong" level (about 9:1 on the page instead of 12:1+), secondary text and outlines stay at their minimums (4.5:1 and 3:1, lifted so they hold on cards and menus) instead of rising to the next even step, and needs that share a target share one color.
 - High contrast is a bigger step up: the default multiplier is `2.5` (was `1.5`), so main text reaches about 21:1. APCA themes default to `1.5`, because Lc values scale straight up. Feedback colors and their text may stay at 7:1 (Lc 75) in high contrast so they remain tellable apart for color-blind people.
 - Low contrast can go lower: the default multiplier is `0.6` (was `0.8`), and low-contrast modes may go below WCAG (text 3:1, outlines, icons and fills 1.5:1; APCA Lc 45 and 30), because people choose them for themselves. Color guide notes (`safeFor`, "lowest in", "never below") leave low-contrast modes out.
-- In low contrast, a solid fill (such as a button) whose text would drop below 4.5:1 switches to a subtle fill with dark text in light mode or light text in dark mode, keeping its hue. A new `subtle-fill` note names the color and mode. New export: `DEFAULT_APCA_MODES`.
+- In low contrast, a solid fill (such as a button) whose text would drop below 4.5:1 switches to a subtle fill with dark text in light mode or light text in dark mode, keeping its hue. A new `subtle-fill` note names the color and mode.
 - Benchmark: low-contrast modes are graded against the low-contrast minimums.
 
 **Agent experience**
@@ -77,7 +111,7 @@
   - "Colors a screen can show" now skips runs that reuse existing colors, instead of scoring 0.
   - Chart tasks get a core **Chart colors** score for every arm: at least 3:1 and color-blind distinct. Before, this was a skill-only check.
 
-## 0.4.0
+## 0.4.0-alpha.0
 Breaking changes are marked **(breaking)**.
 
 **Contrast you can trust**

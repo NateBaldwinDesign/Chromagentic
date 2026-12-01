@@ -89,7 +89,7 @@ From a checkout, generate all six schemes:
 node skills/chromagentic/scripts/chromagentic.mjs generate chromagentic.theme.json --out colors.css --strict
 ```
 
-For an installed skill, replace `skills/chromagentic` with its install path. The npm CLI is `npx chromagentic`; examples here reflect the current source, which can be ahead of published packages.
+For an installed skill, replace `skills/chromagentic` with its install path. The npm CLI is `npx chromagentic`.
 
 `--strict` fails on warnings, such as an unreachable contrast target. Choose `--format tailwind|dtcg|json` for other exports. [Five worked examples](docs/examples/README.md) cover small fixes, existing projects, mode conversion, and palettes.
 
@@ -140,7 +140,7 @@ personalizer.apply({ backgroundLightness: 0.15, contrast: 1.3 });
 </details>
 
 <details>
-<summary>MCP server (current source)</summary>
+<summary>MCP server</summary>
 
 Ten MCP tools: `generate-system`, `validate-system`, `export-tokens`, `analyze-colors`, `convert-theme`, `check-pairs`, `generate-palette`, `suggest-colors`, `measure-contrast`, and `check-cvd`. The Claude Code plugin registers the server automatically. Elsewhere, run `npx -y -p chromagentic chromagentic-mcp`, or point your agent at the bundled server in a checkout:
 
@@ -174,6 +174,10 @@ npm run test:coverage  # coverage report (90% goal)
 npm run lint && npm run typecheck && npm run build
 npm run eval           # agent evals (uses AI credits; see evals/README.md)
 ```
+
+Stuck? See [troubleshooting](docs/TROUBLESHOOTING.md). Upgrading from an older version? See [UPGRADING](docs/UPGRADING.md).
+
+See [CONTRIBUTING](CONTRIBUTING.md) for ground rules and [the stability policy](docs/STABILITY.md) for what 1.0 will keep stable. Report security problems privately ([SECURITY](SECURITY.md)).
 
 The screenshots come from the current engine, not old eval runs. [Refresh the previews](docs/examples/README.md#preview-the-generated-colors).
 

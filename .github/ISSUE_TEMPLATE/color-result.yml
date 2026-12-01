@@ -1,0 +1,31 @@
+name: Color result looks wrong
+description: The colors are generated but look wrong, are hard to read, or miss a target.
+labels: [color-quality]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings file
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Which color and mode
+      description: For example "--color-blue-1200 in dark-high-contrast".
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What looks wrong
+      description: A screenshot helps.
+    validations:
+      required: true

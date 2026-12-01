@@ -3,7 +3,7 @@ import type { ContrastFormula } from "../math/contrast";
 /** What a role is used for. It sets the role's minimum contrast. */
 /** "divider" is a decorative line (plain `border`, dividers, separators) with no minimum; "border" marks controls and needs 3:1. */
 export type RoleKind = "text" | "icon" | "border" | "divider" | "accent" | "feedback" | "tint" | "on";
-/** Text hierarchy: subtle (≈4.5:1), strong (≈7.5:1), strongest (≈12:1 or the most the mode allows). */
+/** Text hierarchy: subtle (≈4.5:1), strong (≈7.5:1, plain `text`), strongest (≈12:1 or the most the mode allows). */
 export type RoleTier = "subtle" | "strong" | "strongest";
 /** Interaction states. Each one steps a little further from the background than the one before. */
 export type RoleState = "hover" | "active" | "selected" | "focus";
@@ -18,7 +18,7 @@ export interface RoleSpec {
   contrast?: number;
   /** Minimum contrast. It can raise the kind's floor but never lower it. */
   min?: number;
-  /** Text tier. Inferred from the name (text/-primary = strongest, -strong/-secondary = strong, -subtle/-muted/-tertiary/-placeholder = subtle). */
+  /** Text tier. Inferred from the name (-strongest/-primary = strongest, text/-strong/-secondary = strong, -subtle/-muted/-tertiary/-placeholder = subtle). */
   tier?: RoleTier;
   /** Extra roles named `<role>-<state>`, each a small even step more contrast than the last. */
   states?: RoleState[];
@@ -107,8 +107,8 @@ export function inferKind(name: string): RoleKind {
 
 /** Guesses a text tier from the role name. */
 export function inferTier(name: string): RoleTier | undefined {
-  if (name === "text" || /-(strongest|primary)$/.test(name)) return "strongest";
-  if (/-(strong|secondary)$/.test(name)) return "strong";
+  if (/-(strongest|primary)$/.test(name)) return "strongest";
+  if (name === "text" || /-(strong|secondary)$/.test(name)) return "strong";
   if (/-(subtle|muted|tertiary|placeholder)$/.test(name)) return "subtle";
   return undefined;
 }
@@ -121,30 +121,31 @@ export function roleFloor(name: string, kind: RoleKind, formula: ContrastFormula
 }
 
 const tierRank = (name: string) => {
+  // Plain `text` is the main text, so it outranks `text-strong` when both would share a color.
+  if (name === "text") return TIER_WORDS.indexOf("primary");
   const word = /-([a-z]+)$/.exec(name)?.[1] ?? "";
   const rank = TIER_WORDS.indexOf(word);
   return rank === -1 ? TIER_WORDS.indexOf("") : rank;
 };
 
 /**
- * Text roles with different names should never share a color. When several generated text roles on the same
- * scale land on the same contrast (text-subtle and text-muted both default to 4.5:1), the weakest-sounding one
- * keeps it and each stronger one steps up. Roles with a contrast you set are left alone.
+ * Text roles with different names should never share a color or sit too close together. Generated text
+ * roles on the same scale are ordered weakest first (text-muted and text-subtle both default to 4.5:1, so the
+ * weakest-sounding name keeps it), and each one is raised if needed to sit a full step above the one before.
+ * Roles with a contrast you set are left alone.
  */
 export function spreadTiers(roles: Record<string, NormalizedRole>, specs: Record<string, RoleSpec | undefined>, formula: ContrastFormula) {
   const groups = new Map<string, NormalizedRole[]>();
   for (const role of Object.values(roles)) {
     if (role.kind !== "text" || role.ref || role.contrast === undefined || specs[role.name]?.contrast !== undefined) continue;
-    const key = `${role.scale}|${role.contrast}`;
-    groups.set(key, [...(groups.get(key) ?? []), role]);
+    groups.set(role.scale ?? "", [...(groups.get(role.scale ?? "") ?? []), role]);
   }
+  const spread = TIER_SPREAD[formula] ?? TIER_SPREAD.wcag2;
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => tierRank(b.name) - tierRank(a.name) || b.name.localeCompare(a.name));
-    let contrast = group[0].contrast!;
-    for (const role of group.slice(1)) {
-      contrast = (TIER_SPREAD[formula] ?? TIER_SPREAD.wcag2)(contrast);
-      role.contrast = Number(contrast.toFixed(2));
+    group.sort((a, b) => a.contrast! - b.contrast! || tierRank(b.name) - tierRank(a.name) || b.name.localeCompare(a.name));
+    for (let i = 1; i < group.length; i += 1) {
+      const least = spread(group[i - 1].contrast!);
+      if (group[i].contrast! < least - 1e-9) group[i].contrast = Number(least.toFixed(2));
     }
   }
 }

@@ -108,6 +108,12 @@ describe("separateFeedback", () => {
 describe("feedback colors in themes", () => {
   const brands = ["#0066ff", "#ff7a00", "#5b2a86"];
 
+  // These brands used to leave one pair too close: the fix needed two colors to shift hue together.
+  it.each(["#16a34a", "#db2777", "#000000"])("keeps every feedback pair apart with named roles (brand %s)", (brand) => {
+    const theme = generateTheme({ colors: { brand }, roles: {}, status: true });
+    expect(theme.issues.filter((i) => i.code === "feedback-too-similar")).toEqual([]);
+  }, 20000);
+
   it.each(brands)("keeps every feedback pair distinct and readable in all six modes (brand %s)", (brand) => {
     const result = feedbackColors(brand);
     expect(Object.keys(result.modes)).toHaveLength(6);

@@ -19,6 +19,7 @@ The goal in one sentence: an agent with Chromagentic should consistently produce
 | M5 Competitive benchmark | First results published (Copilot); Claude arm and human review pending |
 | M6 New color domains | Done |
 | M7 Agent experience and release | Done |
+| Path to 1.0 | Stage 1 (beta readiness) done; Stage 2 items 4–6 done, 1–3 and 7 open |
 
 **M1 delivered**
 - `src/core/operations.ts`: one shared layer for the CLI and the MCP server. The existing CLI tests pass without changes.
@@ -75,7 +76,7 @@ What the engine does that causes this:
 - Human review: the kit is built, and reviewers are recruited later.
 
 **Known limits**
-- `analyze` and `convert` guess each color's job from its name. Unusual names need `{ "color", "kind", "on" }`.
+- `analyze` and `convert` guess each color's job from its name. For unusual names, give `{ "color", "kind", "on" }` (in a colors JSON file or the `modes` input).
 - They read CSS, DTCG, and plain colors JSON (M4). Tailwind v3 JavaScript configs aren't run; pass the colors object as JSON.
 - The `npx` MCP setup needs an npm release that includes `chromagentic-mcp`.
 
@@ -237,6 +238,67 @@ Driven by what M2 measures as weakest: border strength, collapsed unknown tiers,
 - Release checks: versions and the CHANGELOG section were already checked on release; tests now also check that the
   engine reference, README, and CHANGELOG name every MCP tool. Triggers gained a quick-check, a small-fix, and a
   non-color prompt.
+
+## Path to 1.0
+
+1.0 promises a stable settings file, CLI, JavaScript API and MCP server ([STABILITY.md](STABILITY.md)); exact
+color values may still improve. Decisions: keep `needs`, `roles` and `steps` (documented when to use each); ES
+modules only; Windows and macOS in CI; testing on real design systems is required before 1.0; the beta is `1.0.0-beta.0`.
+
+**Stage 1 — before the beta (done)**
+- Internal tuning values removed from the API; the four runtime functions kept (each does a different job) and documented.
+- `tests/contract.test.ts` guards API exports, CLI commands, flags, `--json` shape and exit codes, MCP tools and inputs,
+  and that MCP settings are checked as strictly as the CLI's. (The settings ↔ schema key check already existed.)
+- `docs/STABILITY.md`, `SECURITY.md`, `CONTRIBUTING.md`, issue templates; CHANGELOG and README tidied.
+- Done: npm's `latest` label points at the newest release (`npm dist-tag add chromagentic@<version> latest` after each publish).
+
+**Stage 2 — before 1.0**
+1. Done: engine gaps. Named-role main text is now ≈11:1 on white (strong tier) and text levels stay ×1.4 apart on their own
+   spacing ladder; feedback colors no longer clash on any of 16 test brands (the search moves hue jointly, no contrast lowered);
+   a colors JSON entry can say its job with `{ "color", "kind", "on" }`. Engine quality: no score below the old baseline except
+   green-earthy chroma balance (61 → 55%), the cost of keeping its feedback colors apart.
+2. Evidence: Claude benchmark arm, human blind review, re-run the other arms after the skill fixes; `focus-rings` not using the engine; extra files on `bright-vivid`.
+3. Try it on real design systems and one production team, and record the results. Planned tests for Adobe Spectrum,
+   Google Material 3 and Radix UI (they show whether results match expert work, not whether teams find it useful):
+   - **Read:** run `analyze` on each system's published light and dark tokens. Pass if it finds the background, guesses most
+     colors' jobs correctly (fix the rest with `kind`), and its findings are ones the system's own docs would agree with.
+   - **Recreate:** generate from each system's brand and gray, then compare with its palette: text and border contrast,
+     lightness steps, and hue drift. Pass if differences are small or explainable choices, not errors.
+   - **Agent tasks:** a small sample app styled with each system's tokens; ask an agent with the skill to add dark and
+     high-contrast modes. Pass if token names and structure are kept, all minimums pass, and nothing else changes.
+   - **Production team (required):** one team uses it on a real product and reports what helped and what got in the way.
+   - **Results** (`npm run design-systems`, pinned sources from `npm run design-systems:fetch`, full report in
+     [evals/design-systems.md](../evals/design-systems.md)). Spectrum's alias files, Material 3 from
+     material-color-utilities 0.4.0 (light, dark and their medium and high contrast), Radix Colors 3.0.0.
+     - **Read:** Material reads as shipped (CSS and JSON, all six schemes). Spectrum reads once its three token lists
+       are joined into one (the alias file only points into the others); it also finds Spectrum's `wireframe` mode.
+       Radix finds `gray-1` as the page, but its wide-gamut (P3) copies replace the regular colors. Jobs guessed right:
+       Spectrum 32/115, Material 16/32 (pass is 80%). Told the right jobs, Spectrum and Material pass nearly every minimum; Spectrum's
+       yellow, chartreuse, celery and orange fills are below 3:1 against the page (likely meant for dark text on top).
+     - **Recreate:** accent hue within 4° (Material's near-white dark high-contrast primary aside); surfaces close.
+       Our main text sits at ≈9–10:1 where all three use ≈14–16:1 (our chosen level). Material's contrast modes raise
+       dividers to 5–10:1; ours stay ≈2.5–3:1. Feedback colors follow the brand's saturation, so Material's muted brand
+       gives a dull error red (chroma 0.09 vs 0.19).
+     - **High contrast in their own format:** names, nesting and color syntax are kept for all three, and the dark
+       files now get the right page. Light high contrast meets nearly every minimum; what's left below is Spectrum's
+       yellow fill, Radix's step 7 and amber, and Material's `on-X` colors (problem 4). Spectrum's alias file as
+       the template stops with a clear message, since it holds links, not colors.
+     - **Engine problems, most important first:**
+       1. Fixed: the page background is found under the names design systems use (`background-base-color`,
+          `surface`, a neutral scale's step 1), one shared list for reading, `analyze` and `--into`.
+       2. Fixed: `.light-high-contrast` and similar classes are their own modes; `.dark-theme` counts as dark.
+       3. Fixed: JSON with one colors object per mode (Material's `schemes`) and token lists (Spectrum, with links
+          followed per color scheme) are read; `--into` fills token lists by name and scheme, and stops with a
+          message when nothing could be filled.
+       4. `on-X` colors are read as sitting on the page, not on X (Material's `on-primary`); `--into` leaves them unchanged.
+       5. `--background` with a color name is refused for JSON files.
+       6. Feedback colors come out duller than the system's when the brand is muted.
+       7. P3 copies in `@supports` replace the regular sRGB values.
+4. Done: files over 5 MB are refused by the CLI and MCP server.
+5. Done: CI on Ubuntu, macOS and Windows (Node 22 and 24), `npm audit` of runtime dependencies, Dependabot,
+   `.gitattributes` for consistent line endings. Windows results show after the next push.
+6. Done: [UPGRADING.md](UPGRADING.md) and [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+7. One beta release with no breaking changes, then 1.0.0.
 
 ## Cross-cutting rules
 - Inspect before changing; reuse existing code; keep the engine deterministic; new code gets tests;

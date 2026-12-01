@@ -4,7 +4,8 @@
 import Color from "../math/color";
 import type { Theme } from "../theme/generateTheme";
 import type { ColorValue } from "../theme/values";
-import { BACKGROUND } from "../analyze/read";
+import { backgroundTier, findBackgroundName } from "../analyze/background";
+import { entryName, isDeprecated, isTokenList, schemeOf } from "../analyze/tokenList";
 
 export type IntoSyntax = "keep" | "oklch";
 
@@ -85,6 +86,13 @@ export function fillTemplate(templateText: string, templateName: string, theme: 
   if (missing.length) throw new IntoError(`No mode named ${missing.map((m) => `"${m}"`).join(", ")} in the settings. Modes: ${all.join(", ")}.`);
   const syntax = options.syntax ?? "keep";
   const unmatched = new Set<string>();
+  // The page, plus any other background-like name holding the same color (Material's surface = background).
+  const leafs = leafColors(template);
+  const page = findBackgroundName(leafs.keys());
+  const pageColor = page && leafs.get(page)?.trim().toLowerCase();
+  const pages = new Set([...leafs].filter(([n, v]) => n === page || (pageColor && backgroundTier(n) >= 0 && v.trim().toLowerCase() === pageColor)).map(([n]) => n));
+  let filled = 0;
+  let listSkipped = 0;
 
   const files = modes.map((mode) => {
     const generated = theme.modes[mode];
@@ -92,10 +100,28 @@ export function fillTemplate(templateText: string, templateName: string, theme: 
     const lookup = (path: string[]): ColorValue | undefined => {
       const name = path.join("-");
       const last = path.at(-1) ?? "";
-      if (BACKGROUND.test(key(name)) || BACKGROUND.test(last)) return generated.background;
+      if (pages.has(name) || backgroundTier(key(name)) === 0 || backgroundTier(last) === 0) return generated.background;
       return roles.get(key(name)) ?? roles.get(key(path.filter((p) => p.toLowerCase() !== "color").join("-")));
     };
+    // In a token list, only entries for this mode's scheme (or for every scheme) are filled; $ref entries stay links.
+    const scheme = /^dark/i.test(mode) ? "dark" : "light";
+    const fillEntry = (entry: Record<string, unknown>): Record<string, unknown> => {
+      const name = entryName(entry);
+      const own = schemeOf(entry);
+      if (typeof entry.value !== "string" || !name || isDeprecated(entry) || (own !== undefined && own !== scheme)) {
+        listSkipped += 1;
+        return entry;
+      }
+      const value = lookup([name]);
+      if (!value) {
+        if (isColor(entry.value)) unmatched.add(name);
+        return entry;
+      }
+      filled += 1;
+      return { ...entry, value: inSyntax(entry.value, value, syntax) };
+    };
     const fill = (node: unknown, path: string[], type?: string): unknown => {
+      if (isTokenList(node)) return node.map(fillEntry);
       if (!node || typeof node !== "object" || Array.isArray(node)) {
         if (typeof node !== "string" || /^\{.*\}$|^var\(/.test(node.trim())) return node;
         const value = lookup(path);
@@ -103,6 +129,7 @@ export function fillTemplate(templateText: string, templateName: string, theme: 
           if (isColor(node)) unmatched.add(path.join("."));
           return node;
         }
+        filled += 1;
         return inSyntax(node, value, syntax);
       }
       const record = node as Record<string, unknown>;
@@ -116,6 +143,7 @@ export function fillTemplate(templateText: string, templateName: string, theme: 
           unmatched.add(path.join("."));
           return record;
         }
+        filled += 1;
         const $value = typeof original === "string" ? inSyntax(original, value, syntax) : objectValue(original as Record<string, unknown>, value, syntax);
         return { ...record, $value };
       }
@@ -125,7 +153,29 @@ export function fillTemplate(templateText: string, templateName: string, theme: 
     };
     return { mode, name: fileFor(templateName, mode, all), text: `${JSON.stringify(fill(template, []), null, 2)}\n` };
   });
+  if (filled === 0 && isTokenList(template))
+    throw new IntoError(
+      listSkipped > 0
+        ? "None of the list's colors could be filled: its entries point to other colors ($ref) or are for another color scheme. Use the list that holds the color values (such as the palette), or one with matching names."
+        : "None of the list's color names match the generated colors, so the copies would be unchanged.",
+    );
   return { files, unmatched: [...unmatched] };
+}
+
+/** Every color in a template by name, the way lookup sees the names, to pick out its page background. */
+function leafColors(node: unknown, path: string[] = [], out = new Map<string, string>()): Map<string, string> {
+  if (isTokenList(node)) {
+    for (const entry of node) {
+      const name = entryName(entry);
+      if (name && !out.has(name)) out.set(name, typeof entry.value === "string" ? entry.value : "");
+    }
+  } else if (typeof node === "string") out.set(path.join("-"), node);
+  else if (node && typeof node === "object" && !Array.isArray(node)) {
+    const record = node as Record<string, unknown>;
+    if ("$value" in record) out.set(path.join("-"), typeof record.$value === "string" ? record.$value : "");
+    else for (const [k, child] of Object.entries(record)) if (!k.startsWith("$")) leafColors(child, k === "DEFAULT" ? path : [...path, k], out);
+  }
+  return out;
 }
 
 function isColor(text: string): boolean {

@@ -105,15 +105,25 @@ function snapWith(items: SpacingItem[], step: number, maxDistance: number) {
  * Snaps every target to equal lightness steps from the background (k × step).
  * Tries steps from 0.035 to 0.07 and keeps the one that moves targets the least
  * (the larger step on a tie). Order is kept, distinct targets stay distinct,
- * and no target drops below its floor.
+ * and no target drops below its floor. Each group gets its own ladder (one shared
+ * step), so targets in one group never push targets in another up a rung.
  */
-export function snapToSteps(items: SpacingItem[], maxDistance: number, fixedStep?: number): SpacingResult {
+export function snapToSteps(groups: SpacingItem[][], maxDistance: number, fixedStep?: number): SpacingResult {
   const steps: number[] = [];
   if (fixedStep !== undefined) steps.push(fixedStep);
   else for (let s = MIN_STEP; s <= MAX_STEP + 1e-9; s += 0.0025) steps.push(Number(s.toFixed(4)));
-  let best: SpacingResult & { cost: number } = { step: steps[0], ...snapWith(items, steps[0], maxDistance) };
+  const snapAll = (step: number) => {
+    const out = { cost: 0, distances: {} as Record<string, number> };
+    for (const group of groups) {
+      const r = snapWith(group, step, maxDistance);
+      out.cost += r.cost;
+      Object.assign(out.distances, r.distances);
+    }
+    return out;
+  };
+  let best: SpacingResult & { cost: number } = { step: steps[0], ...snapAll(steps[0]) };
   for (const step of steps.slice(1)) {
-    const result = snapWith(items, step, maxDistance);
+    const result = snapAll(step);
     if (result.cost <= best.cost + 1e-9) best = { step, ...result };
   }
   return { step: best.step, distances: best.distances };

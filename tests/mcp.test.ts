@@ -119,6 +119,12 @@ describe("MCP server", () => {
     expect(result.isError).toBe(true);
   });
 
+  it("refuses a project file too big to be a color file", async () => {
+    const result = await client.callTool({ name: "analyze-colors", arguments: { source: " ".repeat(5_000_001) } });
+    expect(result.isError).toBe(true);
+    expect((result.content as { text: string }[])[0].text).toMatch(/Too big/);
+  });
+
   it("marks a failed check without calling it an input error", async () => {
     const { isError, report } = await call("check-cvd", { colors: { a: "#d03030", b: "#d13131" } });
     expect(isError).toBe(false);
