@@ -2,6 +2,8 @@
 
 Versions follow [semantic versioning](https://semver.org). From 1.0, what counts as a breaking change is defined in [docs/STABILITY.md](docs/STABILITY.md).
 
+## Unreleased
+
 ## 1.0.0-beta.0
 
 **Getting ready for 1.0**
