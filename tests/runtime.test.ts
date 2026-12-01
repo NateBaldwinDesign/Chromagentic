@@ -82,7 +82,9 @@ describe("personalization runtime", () => {
     const file = "skills/chromagentic/scripts/chromagentic-runtime.mjs";
     expect(statSync(file).size).toBeLessThan(105 * 1024);
     const bundled = (await import(pathToFileURL(file).href)) as typeof import("../src/runtime");
-    expect(bundled.personalizedVariables(config, {})["--color-text"]).toBe(personalizedVariables(config, {})["--color-text"]);
+    const roleFirst = { ...config, roles: {} };
+    expect(bundled.personalizedVariables(roleFirst, {})["--color-text"]).toBeTruthy();
+    expect(bundled.personalizedVariables(config, {})).toEqual(personalizedVariables(config, {}));
   });
 });
 
