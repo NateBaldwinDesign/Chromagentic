@@ -1,6 +1,6 @@
 {
   "name": "chromagentic",
-  "version": "0.4.0-alpha.1",
+  "version": "1.0.0-beta.0",
   "description": "Perceptual UI color for AI agents: a color skill plus an engine that generates accessible, mode-aware color systems.",
   "type": "module",
   "license": "Apache-2.0",

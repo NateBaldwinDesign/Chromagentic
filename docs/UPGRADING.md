@@ -29,7 +29,7 @@ This guide covers every breaking change from 0.3 to 1.0. Full details are in the
 - **Contrast modes changed:** regular modes sit closer to the WCAG minimums, high contrast goes much higher (`2.5` by default), and low contrast goes lower (`0.6`) and may swap solid fills for subtle ones. To keep the old feel, set `contrastMultiplier` in those modes (`1.5` for high, `0.8` for low).
 - **CSS output with a wide gamut** adds an `@media not (color-gamut: p3)` block with sRGB fallbacks.
 
-## From 0.4.0-alpha.1 to 1.0
+## From 0.4.0-alpha.1 to 1.0.0-beta.0
 
 - **The JavaScript API no longer exports internal tuning values:** `DEFAULT_WCAG_STEPS`, `DEFAULT_APCA_STEPS`, `DEFAULT_POLARITY`, `DEFAULT_MODES`, `DEFAULT_APCA_MODES`, `DEFAULT_SURFACES`, `DEFAULT_STATUS`, `FEEDBACK_HUES`, `MIN_FEEDBACK_DELTA_E`, `VISIBLE_DRIFT` and `guessKind`. If you need one, open an issue describing what for.
 - **Files larger than 5 MB are refused** by the CLI and MCP server. Color files are far smaller; this guards against reading the wrong file.

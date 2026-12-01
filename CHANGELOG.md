@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). From 1.0, what counts as a breaking change is defined in [docs/STABILITY.md](docs/STABILITY.md).
 
-## Unreleased
+## 1.0.0-beta.0
 
 **Getting ready for 1.0**
 - The JavaScript API no longer exports internal tuning values: `DEFAULT_WCAG_STEPS`, `DEFAULT_APCA_STEPS`, `DEFAULT_POLARITY`, `DEFAULT_MODES`, `DEFAULT_APCA_MODES`, `DEFAULT_SURFACES`, `DEFAULT_STATUS`, `FEEDBACK_HUES`, `MIN_FEEDBACK_DELTA_E`, `VISIBLE_DRIFT`, and `guessKind`. **(breaking)**

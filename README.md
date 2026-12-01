@@ -52,7 +52,7 @@ For projects with the npm package installed, `npx skills experimental_sync -y` c
 
 </details>
 
-To stay on one release, pin it: `gh skill install NateBaldwinDesign/Chromagentic chromagentic@v0.4.0-alpha.1`.
+To stay on one release, pin it: `gh skill install NateBaldwinDesign/Chromagentic chromagentic@v1.0.0-beta.0`.
 
 ## What you get
 
@@ -74,7 +74,7 @@ Save `chromagentic.theme.json`:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v0.4.0-alpha.1/skills/chromagentic/assets/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v1.0.0-beta.0/skills/chromagentic/assets/theme.schema.json",
   "colors": { "brand": "#7c3aed" },
   "needs": {
     "gray": ["body-text", 4.5, "control-outline", "divider"],
