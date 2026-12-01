@@ -54,7 +54,8 @@ describe("engine quality baseline", () => {
     expect(gradeBriefs()).toEqual(now);
     const saved = JSON.parse(readFileSync(BASELINE_FILE, "utf8"));
     expect(regressions(now, saved)).toEqual([]);
-  });
+    // Grades every brief twice; Windows CI runners need well over the default 30 s.
+  }, 120_000);
 
   it("reports a drop beyond the tolerance", () => {
     expect(regressions({ a: { quality: 0.5 } }, { a: { quality: 0.6 } })).toHaveLength(1);
