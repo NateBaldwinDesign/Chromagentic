@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import type { AgentName } from "./types";
 
 const TEXT = /\.(css|scss|html|astro|jsx?|tsx?|mjs|vue|svelte|json|swift|kt|kts|xml|md)$/i;
@@ -12,9 +12,10 @@ export function readTextFiles(root: string): Map<string, string> {
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
-      const rel = relative(root, full);
+      // Forward slashes on every system, so keys like "src/app.css" match on Windows too.
+      const rel = relative(root, full).split(sep).join("/");
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name) || rel === join(".github", "skills")) continue;
+        if (SKIP_DIRS.has(entry.name) || rel === ".github/skills") continue;
         walk(full);
       } else if (entry.isFile() && TEXT.test(entry.name) && entry.name !== "package-lock.json" && entry.name !== "eval.json") {
         if (statSync(full).size < 2_000_000) out.set(rel, readFileSync(full, "utf8"));
