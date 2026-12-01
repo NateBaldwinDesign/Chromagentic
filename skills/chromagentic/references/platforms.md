@@ -73,7 +73,7 @@ chromagentic generate chromagentic.theme.json --platform dtcg --format dtcg --ou
 
 This writes one `<mode>.tokens.json` per mode. Each role is a color token with OKLCH components and a hex fallback (`{"colorSpace":"oklch","components":[…],"hex":"#…"}`). With `"steps": true`, scale steps are tokens too and roles become aliases such as `{color.gray.1400}`. Contrast details are stored under `$extensions.chromagentic`. Tools like Style Dictionary can build these into platform files. Use one file per mode as a theme or mode set.
 
-Keep this OKLCH value format even when the existing token files use plain hex strings. Don't write your own script that converts the engine's colors to hex. To keep the project's token names, map them to roles in `chromagentic.theme.json` (or rename the generated tokens) and update every mode file the same way, old modes included.
+That is the format for new token sets. When the project already has token files, write into them instead: `chromagentic generate chromagentic.theme.json --into tokens/light.tokens.json --modes <new modes>` copies the file's names, nesting, and color syntax (plain hex stays hex) for each new mode, and leaves the existing files alone. Don't write a converter script. Ask once before upgrading hex tokens to wide gamut; if the user agrees, add `--syntax oklch`.
 
 ## iOS, macOS, and visionOS (SwiftUI and UIKit)
 

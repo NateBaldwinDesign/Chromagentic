@@ -5,13 +5,13 @@ exports[`toCss > matches the snapshot 1`] = `
 
 :root, [data-theme="light"] {
   color-scheme: light;
-  --color-brand-100: oklch(87.87% 32.21% 39.7);
+  --color-brand-100: oklch(87.73% 27.01% 34.71);
   --color-brand-200: oklch(59.08% 52.48% 40.06);
   --color-gray-100: oklch(86.61% 0% 0);
   --color-gray-200: oklch(56.8% 0% 0);
   --color-surface-background: oklch(100% 0% 0);
   --color-surface-raised: oklch(96.71% 0% 0);
-  --color-surface-floating: oklch(84.63% 0% 0);
+  --color-surface-floating: oklch(92.05% 0% 0);
   --color-text: var(--color-gray-200);
   --color-text-subtle: var(--color-gray-200);
   --color-text-disabled: var(--color-gray-100);
@@ -21,18 +21,22 @@ exports[`toCss > matches the snapshot 1`] = `
   --color-accent-hover: var(--color-brand-200);
   --color-accent-active: var(--color-brand-200);
   --color-text-on-accent: var(--color-surface-background);
+  @media not (color-gamut: p3) {
+    --color-brand-100: #ffc2af;
+    --color-brand-200: #dd3b00;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --color-brand-100: oklch(32.03% 28.45% 40.06);
+    --color-brand-100: oklch(31.96% 26.73% 39.21);
     --color-brand-200: oklch(59.49% 52.72% 40.05);
     --color-gray-100: oklch(30.8% 0% 0);
     --color-gray-200: oklch(57.2% 0% 0);
     --color-surface-background: oklch(10% 0% 0);
     --color-surface-raised: oklch(19.26% 0% 0);
-    --color-surface-floating: oklch(32.59% 0% 0);
+    --color-surface-floating: oklch(25.75% 0% 0);
     --color-text: var(--color-gray-200);
     --color-text-subtle: var(--color-gray-200);
     --color-text-disabled: var(--color-gray-100);
@@ -42,19 +46,23 @@ exports[`toCss > matches the snapshot 1`] = `
     --color-accent-hover: var(--color-brand-200);
     --color-accent-active: var(--color-brand-200);
     --color-text-on-accent: var(--color-surface-background);
+    @media not (color-gamut: p3) {
+      --color-brand-100: #5d1700;
+      --color-brand-200: #de3c00;
+    }
   }
 }
 
 @media (prefers-color-scheme: dark) and (prefers-contrast: more) {
   :root:not([data-theme]):not([data-contrast]) {
     color-scheme: dark;
-    --color-brand-100: oklch(40.13% 35.63% 40.05);
+    --color-brand-100: oklch(40.11% 35.25% 39.76);
     --color-brand-200: oklch(74.24% 53.26% 40.03);
     --color-gray-100: oklch(38.57% 0% 0);
     --color-gray-200: oklch(72% 0% 0);
     --color-surface-background: oklch(10% 0% 0);
     --color-surface-raised: oklch(23.69% 0% 0);
-    --color-surface-floating: oklch(40.86% 0% 0);
+    --color-surface-floating: oklch(32.79% 0% 0);
     --color-text: var(--color-gray-200);
     --color-text-subtle: var(--color-gray-200);
     --color-text-disabled: var(--color-gray-100);
@@ -64,18 +72,22 @@ exports[`toCss > matches the snapshot 1`] = `
     --color-accent-hover: var(--color-brand-200);
     --color-accent-active: var(--color-brand-200);
     --color-text-on-accent: var(--color-surface-background);
+    @media not (color-gamut: p3) {
+      --color-brand-100: #822000;
+      --color-brand-200: #ff7a44;
+    }
   }
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-brand-100: oklch(32.03% 28.45% 40.06);
+  --color-brand-100: oklch(31.96% 26.73% 39.21);
   --color-brand-200: oklch(59.49% 52.72% 40.05);
   --color-gray-100: oklch(30.8% 0% 0);
   --color-gray-200: oklch(57.2% 0% 0);
   --color-surface-background: oklch(10% 0% 0);
   --color-surface-raised: oklch(19.26% 0% 0);
-  --color-surface-floating: oklch(32.59% 0% 0);
+  --color-surface-floating: oklch(25.75% 0% 0);
   --color-text: var(--color-gray-200);
   --color-text-subtle: var(--color-gray-200);
   --color-text-disabled: var(--color-gray-100);
@@ -85,17 +97,21 @@ exports[`toCss > matches the snapshot 1`] = `
   --color-accent-hover: var(--color-brand-200);
   --color-accent-active: var(--color-brand-200);
   --color-text-on-accent: var(--color-surface-background);
+  @media not (color-gamut: p3) {
+    --color-brand-100: #5d1700;
+    --color-brand-200: #de3c00;
+  }
 }
 
 [data-theme="dark-high-contrast"], [data-theme="dark"][data-contrast="more"] {
   color-scheme: dark;
-  --color-brand-100: oklch(40.13% 35.63% 40.05);
+  --color-brand-100: oklch(40.11% 35.25% 39.76);
   --color-brand-200: oklch(74.24% 53.26% 40.03);
   --color-gray-100: oklch(38.57% 0% 0);
   --color-gray-200: oklch(72% 0% 0);
   --color-surface-background: oklch(10% 0% 0);
   --color-surface-raised: oklch(23.69% 0% 0);
-  --color-surface-floating: oklch(40.86% 0% 0);
+  --color-surface-floating: oklch(32.79% 0% 0);
   --color-text: var(--color-gray-200);
   --color-text-subtle: var(--color-gray-200);
   --color-text-disabled: var(--color-gray-100);
@@ -105,18 +121,22 @@ exports[`toCss > matches the snapshot 1`] = `
   --color-accent-hover: var(--color-brand-200);
   --color-accent-active: var(--color-brand-200);
   --color-text-on-accent: var(--color-surface-background);
+  @media not (color-gamut: p3) {
+    --color-brand-100: #822000;
+    --color-brand-200: #ff7a44;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme])[data-contrast="more"] {
     color-scheme: dark;
-    --color-brand-100: oklch(40.13% 35.63% 40.05);
+    --color-brand-100: oklch(40.11% 35.25% 39.76);
     --color-brand-200: oklch(74.24% 53.26% 40.03);
     --color-gray-100: oklch(38.57% 0% 0);
     --color-gray-200: oklch(72% 0% 0);
     --color-surface-background: oklch(10% 0% 0);
     --color-surface-raised: oklch(23.69% 0% 0);
-    --color-surface-floating: oklch(40.86% 0% 0);
+    --color-surface-floating: oklch(32.79% 0% 0);
     --color-text: var(--color-gray-200);
     --color-text-subtle: var(--color-gray-200);
     --color-text-disabled: var(--color-gray-100);
@@ -126,19 +146,23 @@ exports[`toCss > matches the snapshot 1`] = `
     --color-accent-hover: var(--color-brand-200);
     --color-accent-active: var(--color-brand-200);
     --color-text-on-accent: var(--color-surface-background);
+    @media not (color-gamut: p3) {
+      --color-brand-100: #822000;
+      --color-brand-200: #ff7a44;
+    }
   }
 }
 
 @media (prefers-contrast: more) {
   [data-theme="dark"]:not([data-contrast]) {
     color-scheme: dark;
-    --color-brand-100: oklch(40.13% 35.63% 40.05);
+    --color-brand-100: oklch(40.11% 35.25% 39.76);
     --color-brand-200: oklch(74.24% 53.26% 40.03);
     --color-gray-100: oklch(38.57% 0% 0);
     --color-gray-200: oklch(72% 0% 0);
     --color-surface-background: oklch(10% 0% 0);
     --color-surface-raised: oklch(23.69% 0% 0);
-    --color-surface-floating: oklch(40.86% 0% 0);
+    --color-surface-floating: oklch(32.79% 0% 0);
     --color-text: var(--color-gray-200);
     --color-text-subtle: var(--color-gray-200);
     --color-text-disabled: var(--color-gray-100);
@@ -148,6 +172,10 @@ exports[`toCss > matches the snapshot 1`] = `
     --color-accent-hover: var(--color-brand-200);
     --color-accent-active: var(--color-brand-200);
     --color-text-on-accent: var(--color-surface-background);
+    @media not (color-gamut: p3) {
+      --color-brand-100: #822000;
+      --color-brand-200: #ff7a44;
+    }
   }
 }
 "
@@ -181,7 +209,7 @@ exports[`toDtcg > matches the snapshot 1`] = `
       "100": {
         "$extensions": {
           "chromagentic": {
-            "contrast": 1.5528,
+            "contrast": 1.5532,
             "formula": "wcag2",
             "target": 1.5525,
           },
@@ -190,11 +218,11 @@ exports[`toDtcg > matches the snapshot 1`] = `
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.3203,
-            0.1138,
-            40.06,
+            0.3196,
+            0.10692,
+            39.21,
           ],
-          "hex": "#5f1400",
+          "hex": "#5d1700",
         },
       },
       "200": {
@@ -280,20 +308,20 @@ exports[`toDtcg > matches the snapshot 1`] = `
       "floating": {
         "$extensions": {
           "chromagentic": {
-            "contrast": 1.6591,
+            "contrast": 1.1737,
             "formula": "wcag2",
-            "target": 1.6588,
+            "target": 1.1735,
           },
         },
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.3259,
+            0.2575,
             0,
             0,
           ],
-          "hex": "#343434",
+          "hex": "#232323",
         },
       },
       "raised": {

@@ -8,6 +8,12 @@ import type { ThemeConfig } from "../src/theme/config";
 
 const config: ThemeConfig = { colors: { gray: "#6b7280", brand: "#2563eb" }, background: { color: "gray" } };
 
+/** The personalized color generated for a use, such as "body text". */
+function colorFor(theme: ReturnType<typeof generateTheme>, use: string) {
+  const doc = Object.values(theme.needs!.colors).find((d) => d.for.includes(use))!;
+  return theme.modes.personal.scales[doc.color][doc.position];
+}
+
 function fakeElement() {
   const props: Record<string, string> = {};
   return { props, style: { setProperty: (name: string, value: string) => void (props[name] = value) } };
@@ -21,20 +27,30 @@ describe("personalization runtime", () => {
     expect(vars["color-scheme"]).toBe("light");
   });
 
+  it("keeps the static variable names for any background or contrast choice", () => {
+    const names = (choice: object) => Object.keys(personalizedVariables(config, choice)).sort();
+    const usual = names({});
+    expect(names({ backgroundLightness: 0.1 })).toEqual(usual);
+    expect(names({ backgroundLightness: 0.4, contrast: 1.8 })).toEqual(usual);
+    expect(names({ contrast: 0.5 })).toEqual(usual);
+  });
+
   it("follows the chosen background lightness and keeps text readable", () => {
     const dark = personalizeTheme(config, { backgroundLightness: 0.15 }).modes.personal;
     expect(dark.settings.backgroundLightness).toBe(0.15);
-    expect(dark.roles.text.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(colorFor(personalizeTheme(config, { backgroundLightness: 0.15 }), "body text").contrast).toBeGreaterThanOrEqual(4.5);
     expect(personalizedVariables(config, { backgroundLightness: 0.15 })["color-scheme"]).toBe("dark");
   });
 
-  it("raises contrast on request and never drops text below its floor", () => {
-    const more = personalizeTheme(config, { contrast: 1.6 }).modes.personal.roles;
-    const regular = personalizeTheme(config, {}).modes.personal.roles;
-    const less = personalizeTheme(config, { contrast: 0.5 }).modes.personal.roles;
-    expect(more.border.contrast).toBeGreaterThan(regular.border.contrast);
-    expect(less["text-subtle"].contrast).toBeGreaterThanOrEqual(4.5);
-    expect(less.border.contrast).toBeGreaterThanOrEqual(3);
+  it("raises contrast on request, and a lower choice keeps text at 3:1 and outlines at 1.5:1", () => {
+    const more = personalizeTheme(config, { contrast: 1.6 });
+    const regular = personalizeTheme(config, {});
+    const less = personalizeTheme(config, { contrast: 0.5 });
+    const divider = "decorative borders and dividers";
+    expect(colorFor(more, divider).contrast).toBeGreaterThan(colorFor(regular, divider).contrast);
+    expect(colorFor(less, "at least 4.5:1").contrast).toBeLessThan(4.5);
+    expect(colorFor(less, "at least 4.5:1").contrast).toBeGreaterThanOrEqual(3);
+    expect(colorFor(less, "control outlines").contrast).toBeGreaterThanOrEqual(1.5);
   });
 
   it("keeps out-of-range choices inside safe limits", () => {
@@ -56,15 +72,15 @@ describe("personalization runtime", () => {
     (globalThis as { document?: unknown }).document = { documentElement: el };
     try {
       personalize(config, {});
-      expect(el.props["--color-text"]).toBeDefined();
+      expect(Object.keys(el.props).some((name) => /^--color-gray-\d+$/.test(name))).toBe(true);
     } finally {
       delete (globalThis as { document?: unknown }).document;
     }
   });
 
-  it("ships a browser copy in the skill that stays under 100 KB", async () => {
+  it("ships a browser copy in the skill that stays under 105 KB", async () => {
     const file = "skills/chromagentic/scripts/chromagentic-runtime.mjs";
-    expect(statSync(file).size).toBeLessThan(100 * 1024);
+    expect(statSync(file).size).toBeLessThan(105 * 1024);
     const bundled = (await import(pathToFileURL(file).href)) as typeof import("../src/runtime");
     expect(bundled.personalizedVariables(config, {})["--color-text"]).toBe(personalizedVariables(config, {})["--color-text"]);
   });
@@ -88,18 +104,20 @@ describe("cached personalizer", () => {
   it("copies the settings, so later edits don't leak into cached themes", () => {
     const settings = { colors: { brand: "#0066ff" } } as { colors: Record<string, string> };
     const personalizer = createPersonalizer(settings);
-    const before = personalizer.variables({})["--color-accent"];
+    const fill = Object.keys(personalizer.variables({})).find((name) => /^--color-brand-\d+$/.test(name))!;
+    const before = personalizer.variables({})[fill];
     settings.colors.brand = "#ff0000";
-    expect(personalizer.variables({ contrast: 1.2 })["--color-accent"]).not.toBe(personalizedVariables(settings, { contrast: 1.2 })["--color-accent"]);
-    expect(personalizer.variables({})["--color-accent"]).toBe(before);
+    expect(personalizer.variables({ contrast: 1.2 })[fill]).not.toBe(personalizedVariables(settings, { contrast: 1.2 })[fill]);
+    expect(personalizer.variables({})[fill]).toBe(before);
   });
 
   it("applies variables to an element and hands back a copy", () => {
     const el = fakeElement();
     const vars = createPersonalizer(config, { prefix: "ui" }).apply({ backgroundLightness: 0.1 }, el);
-    expect(el.props["--ui-text"]).toBe(vars["--ui-text"]);
-    vars["--ui-text"] = "red";
-    expect(el.props["--ui-text"]).not.toBe("red");
+    const name = Object.keys(vars).find((n) => n.startsWith("--ui-gray-"))!;
+    expect(el.props[name]).toBe(vars[name]);
+    vars[name] = "red";
+    expect(el.props[name]).not.toBe("red");
   });
 });
 

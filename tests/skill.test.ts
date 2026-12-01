@@ -71,7 +71,8 @@ describe("skill folder", () => {
   });
 
   it("says when not to use the skill", () => {
-    expect(frontmatter().description).toMatch(/Not for .+data-visualization/);
+    expect(frontmatter().description).toMatch(/Not for print or CMYK/);
+    expect(frontmatter().description).toMatch(/data-visualization palettes/);
   });
 
   it("uses one version number everywhere", () => {
@@ -153,6 +154,7 @@ describe("skill folder", () => {
       const settings = join(dir, "convert.json");
       writeFileSync(settings, JSON.stringify({
         colors: { gray: ["#d1d5db", "#4b5563", "#111827"], brand: "#2563eb" },
+        colorScaleType: "opaque",
         background: { color: "gray" },
         steps: { border: 1.47, muted: 7.55, text: 17.73, accent: 5.16 },
         roles: { text: "gray.text", "text-subtle": "gray.muted", border: { ref: "gray.border", kind: "tint" }, accent: "brand.accent" },

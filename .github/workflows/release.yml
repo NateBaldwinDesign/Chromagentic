@@ -56,11 +56,16 @@ jobs:
         with:
           subject-path: skills/chromagentic/scripts/*.mjs
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        # Prereleases such as 1.2.0-alpha.1 go out under their label ("alpha"), so `latest` stays on the last full release.
+        run: |
+          tag="$(node -p 'const v = require("./package.json").version; v.includes("-") ? v.split("-")[1].split(".")[0] : "latest"')"
+          npm publish --provenance --access public --tag "$tag"
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v h="## $version" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag $prerelease

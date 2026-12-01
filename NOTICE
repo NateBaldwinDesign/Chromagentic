@@ -49,6 +49,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
+MCP server dependencies
+-------------------------------------------------------------------------------
+The bundled MCP server (skills/chromagentic/scripts/chromagentic-mcp.mjs)
+includes, in minified form, the code of these packages under their licenses:
+
+- @modelcontextprotocol/sdk (MIT), Copyright (c) 2024 Anthropic, PBC
+- zod (MIT), Copyright (c) 2025 Colin McDonnell
+- ajv (MIT), Copyright (c) 2015-2021 Evgeny Poberezkin
+- ajv-formats (MIT), Copyright (c) 2020 Evgeny Poberezkin
+- json-schema-traverse (MIT), Copyright (c) 2017 Evgeny Poberezkin
+- fast-deep-equal (MIT), Copyright (c) 2017 Evgeny Poberezkin
+- fast-uri (BSD-3-Clause), Copyright (c) 2011-2021 Gary Court and contributors
+- zod-to-json-schema (ISC), Copyright (c) 2020 Stefan Terdell
+
+Each license's full text is in the package's LICENSE file, published with
+the package on npm (https://www.npmjs.com).
+
+-------------------------------------------------------------------------------
 Skill content
 -------------------------------------------------------------------------------
 The skill reference files in skills/chromagentic/references are condensed and

@@ -1,0 +1,6 @@
+id: adapt-brand
+fixture: tailwind4
+prompt: "Our brand color changed to #7B2FBE. Update the app's colors to match and keep everything accessible."
+brand: "#7B2FBE"
+scores: [brand, names]
+rubric: The brand and its related colors (links, buttons, focus) should move to the new purple hue, with text and controls still passing contrast. Token names stay the same; only values change.

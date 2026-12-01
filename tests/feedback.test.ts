@@ -112,10 +112,11 @@ describe("feedback colors in themes", () => {
     const result = feedbackColors(brand);
     expect(Object.keys(result.modes)).toHaveLength(6);
     expect(result.warnings).toEqual([]);
-    for (const mode of Object.values(result.modes)) {
+    for (const [name, mode] of Object.entries(result.modes)) {
       expect(mode.check?.pass).toBe(true);
       expect(mode.check!.worst!.deltaE).toBeGreaterThanOrEqual(11);
-      for (const color of Object.values(mode.colors)) expect(color.contrast).toBeGreaterThanOrEqual(4.5);
+      // Low-contrast modes are a personal choice and may go below WCAG, down to 3:1 for text.
+      for (const color of Object.values(mode.colors)) expect(color.contrast).toBeGreaterThanOrEqual(name.endsWith("low-contrast") ? 3 : 4.5);
       const independent = checkCvd(Object.fromEntries(Object.entries(mode.colors).map(([k, v]) => [k, v.css])));
       expect(independent.worst!.deltaE).toBeGreaterThan(10.5);
     }

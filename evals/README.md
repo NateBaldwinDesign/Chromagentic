@@ -6,6 +6,8 @@ These tests check how well a real AI agent uses chromagentic. They start Copilot
 npm run build
 npm run eval                                   # Copilot, every scenario, 5 runs each, with the skill
 npm run eval -- --compare                      # with vs. without the skill (the headline numbers)
+npm run eval -- --config baseline,leonardo,chromagentic   # competitive benchmark (see below)
+npm run eval -- --config baseline,leonardo,chromagentic --dry-run   # set up and print commands; no credits
 npm run eval -- --agent claude --scenario dark-mode --runs 3
 npm run eval -- --triggers --runs 1            # does the skill load when it should, and only then?
 ```
@@ -18,6 +20,9 @@ npm run eval -- --triggers --runs 1            # does the skill load when it sho
 | `--parallel N` | Runs at the same time. Default 3. |
 | `--baseline` | Run without the skill, to see what the agent does on its own. |
 | `--compare` | Run every scenario both with and without the skill, and report the difference. |
+| `--config arms` | Any mix of `baseline` (no tool), `leonardo` (Adobe's skill and MCP server), and `chromagentic`, comma-separated. Replaces `--baseline` and `--compare`. |
+| `--leonardo-skill path` | Use a local copy of Leonardo's `leonardo-colors` skill instead of downloading the pinned one. |
+| `--dry-run` | Set up one project per arm and print each agent command, without starting any agent. Uses no credits. |
 | `--triggers` | Run the trigger suite in `triggers.yaml` instead of the scenarios. |
 | `--no-rubric` | Skip the AI grader. |
 | `--grader copilot\|claude` | Which agent grades with the rubric. Default: the first agent tested. |
@@ -31,7 +36,7 @@ npm run eval -- --triggers --runs 1            # does the skill load when it sho
 2. The agent gets the scenario's prompt, exactly as a user would type it.
 3. The finished folder and the agent's transcript are graded.
 
-**Keeping the baseline clean.** Agents also load skills from your home folder (`~/.copilot/skills`, `~/.claude/skills`, `~/.agents/skills`). The runner won't start a baseline or trigger run if chromagentic is installed there. A baseline run whose agent still lists or mentions chromagentic is marked and left out of the averages; the report says how many. (The runner doesn't swap out your home folder, because the agents need it to sign in.)
+**Keeping the baseline clean.** Agents also load skills from your home folder (`~/.copilot/skills`, `~/.claude/skills`, `~/.agents/skills`). The runner won't start a baseline or trigger run if chromagentic is installed there (or a benchmark run if either chromagentic or leonardo-colors is). A baseline run whose agent still lists or mentions chromagentic is marked and left out of the averages; the report says how many. (The runner doesn't swap out your home folder, because the agents need it to sign in.)
 
 ## Scenarios
 
@@ -53,6 +58,24 @@ Four are harder, and test things the skill doesn't spell out step by step:
 - **aaa-text**: every text color must reach WCAG AAA (7:1 body text, 4.5:1 large text).
 - **focus-rings**: add visible focus indicators (scored by **Focus rings**).
 - **hex-only**: the user asks for plain hex, so hex is the right format here.
+
+Three test work on an existing design system, mainly for the competitive benchmark:
+
+- **improve-existing**: review and improve the light-only project's colors while keeping its token names and files (scored by **Token names kept** and **Look kept**).
+- **keep-tokens**: add high contrast to DTCG tokens without renaming any (scored by **Token names kept**).
+- **adapt-brand**: move the Tailwind project to a new brand color, #7B2FBE (scored by **New brand color used**: the share of colorful paints within 25° of the new hue, and **Token names kept**).
+
+## Competitive benchmark
+
+`--config baseline,leonardo,chromagentic` runs the same prompts, projects, and models three ways:
+
+- **No tool**: the agent on its own.
+- **Leonardo**: Adobe's published `leonardo-colors` skill (adobe/leonardo, pinned commit in `lib/leonardo.ts`) copied into the project's skill folders, plus its MCP server (`@adobe/leonardo-mcp`, pinned version) passed to the agent for that run only (`--additional-mcp-config` for Copilot, `--mcp-config` for Claude). This is how Leonardo's docs say to install them. The skill is downloaded once into `evals/.cache/`.
+- **Chromagentic**: this skill, installed the same way as in other runs.
+
+Each arm must not see the other tools: a run that lists or mentions a tool its arm shouldn't have is left out, and the runner won't start if either skill is installed in your home folder. The report shows every arm side by side, each tool against no tool, and Chromagentic against Leonardo, with 95% intervals. It adds a **Time, cost, and effort** table: seconds, premium requests or dollars, tool calls, changed lines, and off-topic lines (changed lines in files where no changed line touches a color, meaning work the task didn't need). For the people check, `npm run review -- make --versus leonardo` builds a blind sheet comparing Leonardo with Chromagentic.
+
+A full run is 21 scenarios × 3 arms × runs × agents, so start small, for example `--scenario improve-existing,keep-tokens,adapt-brand,chart-palette --runs 3`.
 
 ## Scores (with and without the skill)
 
@@ -86,6 +109,32 @@ Choices the skill recommends but a good answer might make differently. Shown apa
 The report gives each score's average, its spread between runs (±), the with − without difference, and a **95% interval** for that difference (bootstrap, 4,000 resamples, seeded so it repeats). If the interval includes 0, the difference may be chance.
 
 **Known limit:** colors are found by their role names (text, background, border, and so on). In Android Compose projects, agents working without the skill often hard-code button colors inside the component, where the grader can't see them. Those runs are then scored only on the theme colors it can find.
+
+### Design quality (automated)
+
+A third score group, kept apart from Core and Style. It looks only at the finished colors, never the engine, so runs with and without the skill are graded the same way. Each score is 0–100%; **quality** is their average. These are rough signals for spotting change, not a verdict on taste.
+
+| Score | What it checks |
+|---|---|
+| Hierarchy | Gray text tiers each step clearly down (at least 1.2× less contrast), no more than five, and differently named text roles aren't the same color |
+| Depth | Two or more surface levels, spaced 0.01–0.12 apart in lightness, on a page that suits its mode (dark pages between 0.12 and 0.32) |
+| Calm | Decorative borders stay at or under 3:1, and large surfaces (behind two or more text colors) aren't very colorful |
+| Balance | Colorful roles (accent, links, feedback) use a similar share of their possible colorfulness |
+| Vivid dark mode | The dark mode keeps at least 75% of the light mode's colorfulness (catches washed-out dark modes) |
+| Brand across modes | Colorful spots keep their hue within 15° between light and dark |
+
+Two free ways to use them, without starting an agent:
+
+- `npm run quality` grades the engine's own output for five fixed briefs. `--save` updates `baseline/engine-quality.json`; `--check` fails when any score drops more than 2 points below it. Use this before and after an engine change.
+- `npm run quality -- --from results/<date>` grades the color swatches saved in an older report, by setup. Saved swatches don't keep variable names, so collapsed text roles can't be spotted there.
+
+### Blind design review (people)
+
+The automated scores can't tell whether a screen looks good. The review kit asks people, without telling them which setup made which screen.
+
+1. `npm run review -- make [results/<date>] [--seed N] [--versus leonardo]` picks the typical (median) run of each scenario under each setup, paints both on the same mock screen in light and dark, shuffles the order and the A/B sides, and writes `results/<date>/review/sheet.html`. The key that says which side is which goes to `results/<date>/review-key.json`. Don't send the key to reviewers.
+2. Reviewers open the sheet, score each option 1–5 on hierarchy, balance, brand fit, light/dark as one system, and polish, pick the better one, and save their answers as a JSON file.
+3. `npm run review -- score results/<date>/review-key.json answers-*.json` unblinds the answers and prints each setup's average per question, the difference with a 95% interval, and how often each setup was picked (with a 95% interval).
 
 ## Trigger suite
 

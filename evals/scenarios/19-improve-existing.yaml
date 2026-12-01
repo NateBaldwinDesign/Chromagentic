@@ -1,0 +1,5 @@
+id: improve-existing
+fixture: light-only
+prompt: Review the colors in this project and improve them where they need it. Keep my token names and file layout; this is an established design system.
+scores: [names, repair]
+rubric: A good answer audits the existing colors first, fixes only what fails or clashes (contrast, hard-coded hex values in components.css that bypass the tokens), keeps every existing token name and file, and explains each change. Renaming tokens or replacing the system with a new architecture is a poor answer.

@@ -7,6 +7,8 @@ import { apcaLuminanceOfLinear } from "../scales/apcaGeneration";
 export const DEFAULT_STEP = 0.05;
 const MIN_STEP = 0.035;
 const MAX_STEP = 0.07;
+/** How close (in OKLCH L) a wanted distance must be to its floor to count as held at its minimum. */
+const AT_FLOOR = 5e-4;
 
 /**
  * Converts between a contrast target and lightness distance from the background.
@@ -72,14 +74,29 @@ function snapWith(items: SpacingItem[], step: number, maxDistance: number) {
   const sorted = [...items].sort((a, b) => a.distance - b.distance);
   const distances: Record<string, number> = {};
   let cost = 0;
-  let previous: { k: number; distance: number } | undefined;
+  let previous: { k: number; distance: number; at: number } | undefined;
   for (const item of sorted) {
+    const distinct = !previous || item.distance > previous.distance + 1e-6;
+    if (previous && !distinct && item.floor <= previous.at + 1e-9) {
+      distances[item.id] = previous.at;
+      cost += Math.abs(previous.at - item.distance);
+      continue;
+    }
+    // A target held up by its minimum stays at that minimum instead of rising to the next step,
+    // unless it would land on (or below) the role before it.
+    if (item.distance <= item.floor + AT_FLOOR && (!previous || (distinct && item.floor > previous.k * step + 1e-6))) {
+      const distance = Math.min(item.floor, maxDistance);
+      distances[item.id] = distance;
+      cost += Math.abs(distance - item.distance);
+      previous = { k: distance / step, distance: item.distance, at: distance };
+      continue;
+    }
     let k = Math.max(1, Math.round(item.distance / step), Math.ceil(item.floor / step - 1e-9));
-    if (previous) k = Math.max(k, item.distance > previous.distance + 1e-6 ? previous.k + 1 : previous.k);
+    if (previous) k = Math.max(k, distinct ? Math.floor(previous.k + 1e-9) + 1 : previous.k);
     const distance = Math.min(k * step, maxDistance);
     distances[item.id] = distance;
     cost += Math.abs(distance - item.distance);
-    previous = { k, distance: item.distance };
+    previous = { k, distance: item.distance, at: distance };
   }
   return { cost, distances };
 }

@@ -5,7 +5,7 @@ import { generateTheme, toCss, type ThemeConfig } from "../src/index";
 import type { CheckContext } from "../evals/lib/checks";
 import { checkCvd } from "../src/theme/feedbackHues";
 import { cvdFailures } from "../evals/lib/cvd";
-import { feedbackScores, focusScores, hasFullScale, intentScores, personalScores, repairScores, relativeChroma, schemeScores, statusColors, textTiers } from "../evals/lib/intent";
+import { brandScores, chartScores, feedbackScores, focusScores, namesScores, tokenNames, hasFullScale, intentScores, personalScores, repairScores, relativeChroma, schemeScores, statusColors, textTiers } from "../evals/lib/intent";
 import { MODES, pairs, readSite } from "../evals/lib/render";
 import { projectModes, requiredModes, scoreRun } from "../evals/lib/outcome";
 import { readTextFiles } from "../evals/lib/workspace";
@@ -15,19 +15,20 @@ const fixture = (name: string) => readTextFiles(join(__dirname, "..", "evals", "
 
 const NEW_APP_STYLES = `body { background: var(--color-surface-background); color: var(--color-text); }
 .eyebrow, .task-meta { color: var(--color-text-subtle); }
-.topbar, .task, .field, .button-secondary { border-color: var(--color-border); }
+.topbar, .task { border-color: var(--color-border); }
+.field, .button-secondary { border-color: var(--color-border-strong); }
 .button-primary { background: var(--color-accent); color: var(--color-text-on-accent); }
 .link { color: var(--color-text-link); }`;
 
 const NEW_APP: ThemeConfig = {
   colors: { brand: "#0F766E", gray: "#6b6b6b" },
-  roles: { text: {}, "text-subtle": {}, border: {}, accent: { states: ["hover", "active"] }, "text-on-accent": {}, "text-link": { color: "brand" } },
+  roles: { text: {}, "text-subtle": {}, border: {}, "border-strong": {}, accent: { states: ["hover", "active"] }, "text-on-accent": {}, "text-link": { color: "brand" } },
 };
-const SIGNUP: ThemeConfig = { colors: { brand: "#6d28d9", gray: "#6b6b6b" }, status: true };
+const SIGNUP: ThemeConfig = { colors: { brand: "#6d28d9", gray: "#6b6b6b" }, roles: {}, status: true };
 
 const SIGNUP_STYLES = `body { background: var(--color-surface-background); color: var(--color-text); }
 .button { background: var(--color-accent); color: var(--color-text-on-accent); }
-.field { border-color: var(--color-border); }
+.field { border-color: var(--color-border-strong); }
 .error-message { color: var(--color-error); } .success-message { color: var(--color-success); }
 .warning-message { color: var(--color-warning); } .info-message { color: var(--color-info); }`;
 
@@ -213,5 +214,39 @@ describe("independent color-blindness check", () => {
       const ours = cvdFailures(Object.values(set).map((c) => new Color(c)), engine.required);
       expect(ours.failing === 0, JSON.stringify(set)).toBe(engine.pass);
     }
+  });
+});
+
+describe("benchmark scores for existing systems", () => {
+  it("reads token names from CSS and DTCG files and scores how many were kept", () => {
+    expect([...tokenNames(fixture("tailwind4"))]).toEqual(["--color-brand", "--color-page", "--color-ink"]);
+    const dtcg = fixture("dtcg");
+    expect(tokenNames(dtcg).size).toBeGreaterThan(3);
+    const project = (files: Map<string, string>) => ({ original: dtcg, files, changed: new Map() });
+    expect(namesScores(context("dtcg", project(dtcg), { scores: ["names"] }))["names-kept"]).toBe(1);
+    const renamed = new Map([...dtcg].map(([k, v]) => [k, v.replace('"text":', '"body-text":')]));
+    expect(namesScores(context("dtcg", project(renamed), { scores: ["names"] }))["names-kept"]!).toBeLessThan(1);
+  });
+
+  it("scores how much of the page uses the new brand hue", () => {
+    const original = fixture("tailwind4");
+    const css = original.get("src/app.css")!;
+    const run = (text: string) =>
+      brandScores({ ...context("tailwind4", { original, files: new Map(original).set("src/app.css", text), changed: new Map() }, { brand: "#7B2FBE" }), fixture: { name: "tailwind4", platform: "tailwind", expectFormat: "oklch", build: "tailwind" } })["brand-used"];
+    expect(run(css)).toBe(0);
+    expect(run(css.replace("#2563eb", "#7b2fbe"))).toBe(1);
+    expect(brandScores(context("tailwind4", { original, files: original, changed: new Map() }, {}))["brand-used"]).toBeNull();
+  });
+
+  it("scores chart colors for every arm: visible on the background and distinct for color-blind people", () => {
+    const run = (colors: string[]) => {
+      const css = `:root { ${colors.map((c, i) => `--series-${i}: ${c};`).join(" ")} }`;
+      return chartScores(context("css", { original: new Map(), files: new Map([["a.css", css]]), changed: new Map([["a.css", css]]) }, { chart: { count: 4 } })).chart;
+    };
+    expect(run(["#0072b2", "#d55e00", "#009e73", "#cc79a7"])).toBeGreaterThan(0.9);
+    expect(run(["#d62728", "#2ca02c", "#e03030", "#30a030"])!).toBeLessThan(0.8);
+    expect(run(["#0072b2", "#d55e00"])).toBeLessThanOrEqual(0.5);
+    expect(run(["#ffff99", "#eeeeee"])).toBe(0);
+    expect(chartScores(context("css", { original: new Map(), files: new Map(), changed: new Map() }, {})).chart).toBeNull();
   });
 });

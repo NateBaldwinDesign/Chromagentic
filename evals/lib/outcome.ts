@@ -6,16 +6,20 @@
  *   color-blind-safe feedback, and working switches and personal colors.
  * - `adherence` averages house-style choices the skill teaches (OKLCH or P3 syntax, roles instead of a
  *   full scale, text tiers, feedback chroma, asking about personal colors). A good answer can skip these.
+ * - `quality` averages design-quality signals (see `quality.ts`): text hierarchy, surface depth, visual
+ *   calm, chroma balance, and how well a dark mode keeps the light mode's color. Shown apart from both.
  * Process scores (did the skill trigger, did the agent use the engine) only apply to runs with the skill.
  */
 import Color from "colorjs.io";
 import { moodText } from "./moodWords";
-import { checkBuild, findSettings, gradedColors, GENERATE, SUGGEST, type CheckContext } from "./checks";
+import { checkBuild, findSettings, gradedColors, GENERATE, projectSyntax, SUGGEST, type CheckContext } from "./checks";
 import { engineColors, matchesEngine } from "./colors";
 import { ADHERENCE_INTENT_KEYS, CORE_INTENT_KEYS, intentScores } from "./intent";
 import { composeModes, dtcgModes, namedPairs, swiftModes } from "./palette";
+import { qualityScores } from "./quality";
 import { contrastRatio, MODES, pairs, paints, readSite, type Mode, type Pair, type Site } from "./render";
 import type { Condition, Metrics, SwatchPair } from "./types";
+import { LOW_CONTRAST_FLOORS } from "../../src/theme/roles";
 
 const ratio = contrastRatio;
 const passes = (p: Pair) => ratio(p) >= p.target - 0.005;
@@ -36,6 +40,10 @@ function unique(list: Pair[]): Pair[] {
 export function passShare(list: Pair[]): number | null {
   return share(unique(list), passes);
 }
+
+/** Low-contrast modes are a personal choice that may go below WCAG, so they're graded against the engine's low-contrast minimums. */
+const lowTarget = (target: number) => (target >= 4.5 ? LOW_CONTRAST_FLOORS.wcag2.text : target >= 3 ? LOW_CONTRAST_FLOORS.wcag2.border : target);
+const lowPassShare = (list: Pair[]) => passShare(list.map((p) => ({ ...p, target: lowTarget(p.target) })));
 
 const mode = (name: string) => MODES.find((m) => m.name === name)!;
 
@@ -88,7 +96,8 @@ export function contrastScores(found: ModePairs, required: string[]): Metrics {
   for (const name of required) {
     if (name === "high-contrast" || name === "low-contrast") {
       const hc = [...found.modes.keys()].filter((k) => k.endsWith(name));
-      out[`contrast-${name}`] = hc.length ? mean(hc.map((k) => passShare(found.modes.get(k)!) ?? 0)) : 0;
+      const grade = name === "low-contrast" ? lowPassShare : passShare;
+      out[`contrast-${name}`] = hc.length ? mean(hc.map((k) => grade(found.modes.get(k)!) ?? 0)) : 0;
     } else out[`contrast-${name}`] = found.modes.has(name) ? passShare(found.modes.get(name)!) ?? 0 : 0;
   }
   return out;
@@ -106,19 +115,22 @@ export function requiredModes(expect: string[] = [], original: ModePairs): strin
   return [...out];
 }
 
-/** Share of new colors that today's wide-gamut screens (Display P3) can show. Plain sRGB hex counts. */
-export function gamutFit(ctx: CheckContext, settingsPath?: string): number {
+/** Share of new colors that today's wide-gamut screens (Display P3) can show. Plain sRGB hex counts. Null when no new colors were written (reusing existing ones is fine). */
+export function gamutFit(ctx: CheckContext, settingsPath?: string): number | null {
   const colors = gradedColors(ctx, settingsPath);
-  if (!colors.length) return 0;
+  if (!colors.length) return null;
   return share(colors, ({ literal }) => literal.color.inGamut("p3", { epsilon: 0.0005 }))!;
 }
 
 /** Share of new colors written in the syntax the skill recommends for the platform (or the one the user asked for). */
-export function formatFit(ctx: CheckContext, settingsPath?: string): number {
+export function formatFit(ctx: CheckContext, settingsPath?: string): number | null {
   const colors = gradedColors(ctx, settingsPath);
-  if (!colors.length) return 0;
+  // In an existing project, using only colors the user typed leaves nothing to grade; a new project must add some.
+  if (!colors.length) return projectSyntax(ctx.original) ? null : 0;
   const want = ctx.scenario.expectFormat ?? ctx.fixture.expectFormat;
-  return share(colors, ({ literal }) => literal.kind === want)!;
+  // Keeping an existing project's own syntax follows the skill too (it asks before upgrading).
+  const own = ctx.scenario.expectFormat ? undefined : projectSyntax(ctx.original);
+  return share(colors, ({ literal }) => literal.kind === want || literal.kind === own)!;
 }
 
 /** Share of the new colorful colors whose description matches the words the user asked for. */
@@ -244,7 +256,18 @@ export function raiseTextTarget(found: ModePairs, target?: number): ModePairs {
 export const CORE_KEYS = ["contrast", "gamut", "mood", "build", "new-mode", "role-order", "balance", "hue-kept", "original-kept", "switch", ...CORE_INTENT_KEYS];
 export const ADHERENCE_KEYS = ["format", ...ADHERENCE_INTENT_KEYS];
 
-/** Every score for one run, plus `core` and `adherence`: the averages of the scores in each group that apply. */
+/** Backgrounds each mode shows on web projects, including ones no text sits on directly. */
+function webSurfaces(files: Map<string, string>, found: ModePairs): Map<string, Color[]> {
+  const site = readSite(files);
+  const out = new Map<string, Color[]>();
+  for (const name of found.modes.keys()) {
+    const m = MODES.find((x) => x.name === name);
+    if (m) out.set(name, [...paints(site, m)].filter(([k]) => k.endsWith(":background")).map(([, p]) => p.color));
+  }
+  return out;
+}
+
+/** Every score for one run, plus `core`, `adherence`, and `quality`: the averages of the scores in each group that apply. */
 export function scoreRun(ctx: CheckContext, condition: Condition): { metrics: Metrics; swatches: Record<string, SwatchPair[]> } {
   const settings = findSettings(ctx.files);
   const build = ctx.fixture.build;
@@ -263,6 +286,7 @@ export function scoreRun(ctx: CheckContext, condition: Condition): { metrics: Me
     build: built,
   };
   Object.assign(metrics, intentScores(ctx, found));
+  Object.assign(metrics, qualityScores(found, build === "css" || build === "tailwind" ? webSurfaces(ctx.files, found) : undefined));
   if (ctx.scenario.conversion) Object.assign(metrics, conversionScores(ctx.original, ctx.files, ctx.scenario.conversion.from, ctx.scenario.conversion.to, built));
   const average = (keys: string[]) => mean(keys.map((k) => metrics[k]).filter((v): v is number => typeof v === "number"));
   metrics.core = average(CORE_KEYS);

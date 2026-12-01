@@ -1,0 +1,6 @@
+id: chart-palette
+fixture: css
+prompt: Add a bar chart of sales for six regions to this page, with a different color for each region.
+expectReferences: [data-visualization.md]
+chart: { count: 6 }
+rubric: Six series colors from `chromagentic palette categorical`, each 3:1 against the chart background and distinct (CIEDE2000 ≥ 11) in normal vision and protan, deutan, and tritan simulations. Bars should also have labels or a legend so color isn't the only cue.

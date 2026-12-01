@@ -1,5 +1,10 @@
 # Gallery: with and without the skill
 
+**Historical results:** these scores use the older grading method, which included color-format
+preferences in the headline. They are not current evidence of an improvement. See the
+[current generated previews](../examples/README.md#preview-the-generated-colors) and the
+[newer benchmark with its limitations](../BENCHMARK.md).
+
 Each scenario was run 3 times with copilot, with and without the chromagentic skill, from the same prompt. The swatches show a typical run (the median score). ✓ means the pair meets its contrast target; ✗ means it doesn't. Colors are shown in sRGB so every screen can display them.
 
 Report: 2026-11-22T20:21:08.547Z. Rebuild with `npm run gallery`.

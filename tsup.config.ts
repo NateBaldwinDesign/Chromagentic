@@ -9,7 +9,7 @@ const banner = {
 
 export default defineConfig([
   {
-    entry: { index: "src/index.ts", "cli/index": "src/cli/index.ts", runtime: "src/runtime/index.ts" },
+    entry: { index: "src/index.ts", "cli/index": "src/cli/index.ts", "mcp/index": "src/mcp/index.ts", runtime: "src/runtime/index.ts" },
     format: ["esm"],
     target: "node22",
     dts: { entry: { index: "src/index.ts", runtime: "src/runtime/index.ts" } },
@@ -39,6 +39,28 @@ export default defineConfig([
     define,
   },
   {
+    // Offline MCP server for the skill and plugin. Minified because the MCP SDK and its schema libraries are
+    // most of its size; the engine code it runs is the same as the readable chromagentic.mjs.
+    entry: { "chromagentic-mcp": "src/mcp/index.ts" },
+    outDir: "skills/chromagentic/scripts",
+    outExtension: () => ({ js: ".mjs" }),
+    format: ["esm"],
+    platform: "node",
+    target: "node22",
+    noExternal: [/.*/],
+    minify: true,
+    banner: {
+      js: `${banner.js.replace(" See NOTICE. */", "")}\n * Includes @modelcontextprotocol/sdk, zod, ajv, and other MIT, ISC, and BSD-3-Clause libraries. See NOTICE. */`,
+    },
+    esbuildOptions(options) {
+      options.legalComments = "none";
+    },
+    splitting: false,
+    clean: false,
+    sourcemap: false,
+    define,
+  },
+  {
     // Browser copy of the personalization runtime for the skill, with no dependencies to install.
     entry: { "chromagentic-runtime": "src/runtime/index.ts" },
     outDir: "skills/chromagentic/scripts",
@@ -56,6 +78,7 @@ export default defineConfig([
     splitting: false,
     clean: false,
     sourcemap: false,
-    define,
+    // Leaves out usage notes the runtime never shows (see __CHROMAGENTIC_RUNTIME__ in src/theme/needs.ts).
+    define: { ...define, __CHROMAGENTIC_RUNTIME__: "true" },
   },
 ]);

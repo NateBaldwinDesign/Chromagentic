@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RunResult } from "./types";
+import type { Condition, RunResult } from "./types";
 
 /** Average and spread (sample standard deviation) of one score across runs, plus the run values. */
 export interface Stat {
@@ -18,6 +18,8 @@ export interface Cell {
   /** Average seconds per run, and premium requests used in total (when the agent reports them). */
   seconds: number;
   premiumRequests: number;
+  /** Averages per run: tool calls, changed lines, off-topic lines, and dollars (when the agent reports them). */
+  effort?: { toolCalls: number; changedLines: number; offTopicLines: number; extraFiles?: number; costUsd: number };
 }
 
 /** What produced a batch of runs, so results can be traced and repeated. */
@@ -32,6 +34,8 @@ export interface Provenance {
   engineVersion: string;
   agents: Record<string, { version?: string; models: string[] }>;
   grader?: string;
+  /** Pinned Leonardo skill commit and MCP package, when the Leonardo arm ran. */
+  leonardo?: { commit: string; mcp: string };
 }
 
 export interface Summary {
@@ -40,7 +44,7 @@ export interface Summary {
   /** Runs without the skill that could see it anyway (left out of every score). */
   excluded: number;
   provenance?: Provenance;
-  /** scenario → agent → condition ("skill" or "baseline") → scores. */
+  /** scenario → agent → condition ("baseline", "leonardo", or "skill") → scores. */
   byScenario: Record<string, Record<string, Record<string, Cell>>>;
   byCheck: Record<string, { passed: number; graded: number }>;
 }
@@ -89,12 +93,14 @@ export function summarize(results: RunResult[], date = new Date().toISOString(),
   const summary: Summary = { date, runs: kept.length, excluded: results.length - kept.length, provenance, byScenario: {}, byCheck: {} };
   const values = new Map<Cell, Map<string, number[]>>();
   const seconds = new Map<Cell, number[]>();
+  const efforts = new Map<Cell, RunResult[]>();
   for (const r of kept) {
     const cell = (((summary.byScenario[r.scenario] ??= {})[r.agent] ??= {})[r.condition] ??= { runs: 0, passed: 0, metrics: {}, seconds: 0, premiumRequests: 0 });
     cell.runs++;
     if (r.passed) cell.passed++;
     cell.premiumRequests += r.usage?.premiumRequests ?? 0;
     seconds.set(cell, [...(seconds.get(cell) ?? []), r.durationMs / 1000]);
+    if (r.effort) efforts.set(cell, [...(efforts.get(cell) ?? []), r]);
     const lists = values.get(cell) ?? new Map<string, number[]>();
     values.set(cell, lists);
     for (const [name, v] of Object.entries(r.metrics)) if (typeof v === "number") lists.set(name, [...(lists.get(name) ?? []), v]);
@@ -107,6 +113,16 @@ export function summarize(results: RunResult[], date = new Date().toISOString(),
   }
   for (const [cell, lists] of values) for (const [name, list] of lists) cell.metrics[name] = stat(list);
   for (const [cell, list] of seconds) cell.seconds = Math.round(stat(list).mean);
+  for (const [cell, list] of efforts) {
+    const mean = (pick: (r: RunResult) => number) => Math.round(stat(list.map(pick)).mean * 100) / 100;
+    cell.effort = {
+      toolCalls: mean((r) => r.effort!.toolCalls),
+      changedLines: mean((r) => r.effort!.changedLines),
+      offTopicLines: mean((r) => r.effort!.offTopicLines),
+      ...(list.every((r) => r.effort!.extraFiles) && { extraFiles: mean((r) => r.effort!.extraFiles!.length) }),
+      costUsd: mean((r) => r.usage?.costUsd ?? 0),
+    };
+  }
   return summary;
 }
 
@@ -121,6 +137,13 @@ const interval = (a?: Stat, b?: Stat) => {
 export const LABELS: Record<string, string> = {
   core: "Core score (outcomes)",
   adherence: "Follows the skill's style",
+  quality: "Design quality (automated)",
+  "q-hierarchy": "Text hierarchy steps",
+  "q-depth": "Surface depth",
+  "q-calm": "Visual calm",
+  "q-balance": "Chroma balance",
+  "q-vivid": "Dark mode keeps color",
+  "q-brand": "Brand hue across modes",
   contrast: "Contrast pass (all modes)",
   "contrast-light": "Contrast pass, light",
   "contrast-dark": "Contrast pass, dark",
@@ -138,6 +161,7 @@ export const LABELS: Record<string, string> = {
   switch: "Mode switch works",
   "no-full-scale": "Roles, not a full scale",
   "text-tiers": "Text tiers fit",
+  chart: "Chart colors visible and color-blind distinct",
   cvd: "Feedback distinct in color-blind views",
   harmony: "Feedback matches brand",
   personal: "Personal colors work",
@@ -145,65 +169,102 @@ export const LABELS: Record<string, string> = {
   asked: "Asked about personal colors",
   focus: "Focus rings visible",
   "look-kept": "Look kept while fixing",
+  "names-kept": "Token names kept",
+  "brand-used": "New brand color used",
   accurate: "Reply is accurate (AI grader)",
   explains: "Reply explains the colors (AI grader)",
   triggered: "Skill triggered",
   engine: "Colors from the engine",
 };
 
+/** Readable arm names, in report order. "skill" is Chromagentic. */
+export const ARMS: Record<Condition, string> = { baseline: "No tool", leonardo: "Leonardo", skill: "Chromagentic" };
+const ORDER: Condition[] = ["baseline", "leonardo", "skill"];
+
+/** The pairs worth comparing among the arms present: each tool against no tool, then Chromagentic against Leonardo. */
+export function comparisons(arms: Condition[]): [Condition, Condition][] {
+  const pairs: [Condition, Condition][] = [["baseline", "skill"], ["baseline", "leonardo"], ["leonardo", "skill"]];
+  return pairs.filter(([a, b]) => arms.includes(a) && arms.includes(b));
+}
+
 export function toMarkdown(summary: Summary, results: RunResult[]): string {
+  const present = new Set(Object.values(summary.byScenario).flatMap((agents) => Object.values(agents).flatMap((cells) => Object.keys(cells))));
+  const arms = ORDER.filter((c) => present.has(c) || results.some((r) => r.condition === c));
+  const pairs = comparisons(arms);
+  const competitive = arms.includes("leonardo");
   const lines = [
-    "# Chromagentic eval report",
+    competitive ? "# Chromagentic benchmark report" : "# Chromagentic eval report",
     "",
-    `${summary.date} · ${summary.runs} runs${summary.excluded ? ` (${summary.excluded} left out: the baseline could see the skill)` : ""}. Scores run from 0% to 100%; "±" is the spread across runs.`,
+    `${summary.date} · ${summary.runs} runs${summary.excluded ? ` (${summary.excluded} left out: the run could see a tool its arm shouldn't)` : ""}. Arms: ${arms.map((a) => ARMS[a]).join(", ")}. Scores run from 0% to 100%; "±" is the spread across runs.`,
     "",
   ];
   const p = summary.provenance;
   if (p) {
     const agents = Object.entries(p.agents).map(([name, a]) => `${name} ${a.version ?? "?"} (${a.models.join(", ") || "default model"})`).join("; ");
-    lines.push(`Batch ${p.batch} · commit ${p.gitSha.slice(0, 10)}${p.dirty ? " (uncommitted changes)" : ""} · engine ${p.engineVersion} · skill ${p.skillHash.slice(0, 12)} · ${agents}${p.grader ? ` · grader ${p.grader}` : ""}`, "");
+    const leo = p.leonardo ? ` · Leonardo skill ${p.leonardo.commit.slice(0, 10)}, MCP ${p.leonardo.mcp}` : "";
+    lines.push(`Batch ${p.batch} · commit ${p.gitSha.slice(0, 10)}${p.dirty ? " (uncommitted changes)" : ""} · engine ${p.engineVersion} · skill ${p.skillHash.slice(0, 12)}${leo} · ${agents}${p.grader ? ` · grader ${p.grader}` : ""}`, "");
   }
+  const pairName = ([a, b]: [Condition, Condition]) => `${ARMS[b]} vs. ${ARMS[a].toLowerCase()}`;
+  const header = (first: string[], perPair: string[]) => {
+    const cols = [...first, ...arms.map((a) => ARMS[a]), ...pairs.flatMap((pair) => perPair.map((c) => (pairs.length > 1 ? `${c} (${pairName(pair)})` : c)))];
+    lines.push(`| ${cols.join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`);
+  };
   const headline = (key: string, title: string, note: string) => {
-    lines.push(`## ${title}`, "", note, "", "| Scenario | Agent | Without skill | With skill | Difference | 95% interval |", "|---|---|---|---|---|---|");
+    lines.push(`## ${title}`, "", note, "");
+    header(["Scenario", "Agent"], ["Difference", "95% interval"]);
     for (const [scenario, agents] of Object.entries(summary.byScenario)) {
       for (const [agent, cells] of Object.entries(agents)) {
-        const a = cells.baseline?.metrics[key];
-        const b = cells.skill?.metrics[key];
-        lines.push(`| ${scenario} | ${agent} | ${pct(a)} | ${pct(b)} | ${diff(a, b)} | ${interval(a, b)} |`);
+        const stats = (c: Condition) => cells[c]?.metrics[key];
+        const cols = [...arms.map((a) => pct(stats(a))), ...pairs.flatMap(([a, b]) => [diff(stats(a), stats(b)), interval(stats(a), stats(b))])];
+        lines.push(`| ${scenario} | ${agent} | ${cols.join(" | ")} |`);
       }
     }
     lines.push("");
   };
-  headline("core", "Core score: with vs. without the skill", "Outcomes any good answer should reach: contrast on an sRGB screen in every needed mode, colors a screen can show, the asked-for mood, a working build, and the task's own outcomes. When the interval includes 0, the difference may be chance.");
+  const versus = pairs.map(pairName).join("; ");
+  headline("core", `Core score: ${versus}`, "Outcomes any good answer should reach: contrast on an sRGB screen in every needed mode, colors a screen can show, the asked-for mood, a working build, and the task's own outcomes. When the interval includes 0, the difference may be chance.");
   headline("adherence", "Follows the skill's style", "Choices the skill recommends (OKLCH or P3 syntax, roles instead of a full scale, text tiers, feedback chroma, asking about personal colors). Shown apart because a good answer may choose differently.");
-  lines.push("## Time and cost", "", "| Scenario | Agent | Without skill | With skill |", "|---|---|---|---|");
+  headline("quality", "Design quality (automated)", "Rough signals of a well-made system beyond contrast: clear text tiers, layered surfaces, calm borders and surfaces, balanced colorfulness, and a dark mode that keeps the light mode's color and hues. Not a verdict on taste; the blind review kit (`npm run review`) is the human check.");
+  lines.push(
+    "## Time, cost, and effort",
+    "",
+    "Averages per run. Off-topic lines are edits in files where no changed line touches a color: work the task didn't ask for. Extra files are tooling nobody asked for: new scripts, tests, CI workflows, npm scripts, or a separate stylesheet.",
+    "",
+    "| Scenario | Agent | Arm | Seconds | Premium requests | Cost (USD) | Tool calls | Changed lines | Off-topic lines | Extra files |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+  );
   for (const [scenario, agents] of Object.entries(summary.byScenario)) {
     for (const [agent, cells] of Object.entries(agents)) {
-      const show = (c?: Cell) => (c ? `${c.seconds}s a run${c.premiumRequests ? `, ${c.premiumRequests} premium requests` : ""}` : "–");
-      lines.push(`| ${scenario} | ${agent} | ${show(cells.baseline)} | ${show(cells.skill)} |`);
+      for (const arm of arms) {
+        const c = cells[arm];
+        if (!c) continue;
+        const e = c.effort;
+        const premium = c.premiumRequests ? `${Math.round((c.premiumRequests / c.runs) * 10) / 10}` : "–";
+        lines.push(`| ${scenario} | ${agent} | ${ARMS[arm]} | ${c.seconds} | ${premium} | ${e?.costUsd ? e.costUsd.toFixed(2) : "–"} | ${e?.toolCalls ?? "–"} | ${e?.changedLines ?? "–"} | ${e?.offTopicLines ?? "–"} | ${e?.extraFiles ?? "–"} |`);
+      }
     }
   }
   lines.push("", "## Scores by scenario", "");
   for (const [scenario, agents] of Object.entries(summary.byScenario)) {
     for (const [agent, cells] of Object.entries(agents)) {
-      lines.push(`### ${scenario} · ${agent}`, "", "| Score | Without skill | With skill | Difference |", "|---|---|---|---|");
-      const names = new Set([...Object.keys(cells.baseline?.metrics ?? {}), ...Object.keys(cells.skill?.metrics ?? {})]);
+      lines.push(`### ${scenario} · ${agent}`, "");
+      header(["Score"], ["Difference"]);
+      const names = new Set(arms.flatMap((a) => Object.keys(cells[a]?.metrics ?? {})));
       for (const name of Object.keys(LABELS).filter((n) => names.has(n))) {
-        const a = cells.baseline?.metrics[name];
-        const b = cells.skill?.metrics[name];
-        lines.push(`| ${LABELS[name]} | ${pct(a)} | ${pct(b)} | ${diff(a, b)} |`);
+        const stats = (c: Condition) => cells[c]?.metrics[name];
+        lines.push(`| ${[LABELS[name], ...arms.map((a) => pct(stats(a))), ...pairs.map(([a, b]) => diff(stats(a), stats(b)))].join(" | ")} |`);
       }
       lines.push("");
     }
   }
   if (Object.keys(summary.byCheck).length) {
-    lines.push("## Diagnostic checks (with the skill)", "", "| Check | Passed |", "|---|---|");
+    lines.push("## Diagnostic checks (Chromagentic runs)", "", "| Check | Passed |", "|---|---|");
     for (const [name, c] of Object.entries(summary.byCheck)) lines.push(`| ${name} | ${c.passed}/${c.graded} |`);
     lines.push("");
   }
   lines.push("## Runs", "");
   for (const r of results) {
-    lines.push(`### ${r.scenario} · ${r.agent} · ${r.condition === "skill" ? "with skill" : "without skill"} · run ${r.run} (${Math.round(r.durationMs / 1000)}s)`, "");
+    lines.push(`### ${r.scenario} · ${r.agent} · ${ARMS[r.condition]} · run ${r.run} (${Math.round(r.durationMs / 1000)}s)`, "");
     if (r.contaminated) lines.push(`Left out: ${r.contaminated}`, "");
     const scores = Object.entries(r.metrics).filter(([, v]) => typeof v === "number");
     lines.push(scores.map(([k, v]) => `${LABELS[k] ?? k} ${Math.round((v as number) * 100)}%`).join(" · "), "");

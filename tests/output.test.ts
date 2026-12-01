@@ -42,8 +42,22 @@ describe("toCss", () => {
     expect(toCss(small, { prefix: "ui" })).toContain("--ui-brand-100:");
     const tw = toCss(small, { tailwind: true });
     expect(tw).toMatch(/^\/\*.*\*\/\n\n@theme \{\n {2}--color-brand-100:/);
-    expect(tw).toContain(":root {\n  color-scheme: light;\n}");
+    expect(tw).toMatch(/:root \{\n {2}color-scheme: light;\n/);
     expect(tw).toContain('[data-theme="light"] {');
+  });
+
+  it("adds sRGB hex fallbacks only for wide-gamut colors, inside each mode block", () => {
+    const vivid = generateTheme({ colors: { gray: "#6b7280", brand: "#ff0055" }, modes: { light: {}, dark: { backgroundLightness: 0.15 } } });
+    const css = toCss(vivid);
+    const fallbacks = [...css.matchAll(/@media not \(color-gamut: p3\) \{\n([^}]*)\}/g)];
+    expect(fallbacks.length).toBeGreaterThanOrEqual(2);
+    for (const [, body] of fallbacks) expect(body).toMatch(/^\s+--color-[a-z0-9-]+: #[0-9a-f]{6};/);
+    expect(css).not.toMatch(/--color-gray-[0-9]+: #/);
+    // Tailwind's @theme block can't hold @media, so the default mode's fallbacks go on :root.
+    const tw = toCss(vivid, { tailwind: true });
+    expect(tw.slice(0, tw.indexOf(":root"))).not.toContain("color-gamut");
+    expect(tw).toMatch(/:root \{\n {2}color-scheme: light;\n {2}@media not \(color-gamut: p3\)/);
+    expect(toCss(generateTheme({ colors: { gray: "#6b7280", brand: "#ff0055" }, output: { gamut: "srgb" } }))).not.toContain("color-gamut");
   });
 });
 
@@ -90,7 +104,7 @@ describe("platformOutput", () => {
   it("works directly as generateTheme output settings", () => {
     const { gamut, format } = platformOutput("legacy");
     const theme = generateTheme({ colors: { brand: "#FF5A00" }, status: false, output: { gamut, format } });
-    expect(theme.modes.light.roles.accent.css).toMatch(/^#[0-9a-f]{6}$/);
+    expect(Object.values(theme.modes.light.scales.brand)[0].css).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it("rejects unknown platforms", () => {

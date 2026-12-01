@@ -38,14 +38,14 @@ export const SKILL_FOLDERS = [".agents/skills", ".github/skills", ".claude/skill
 
 /**
  * Copy a practice project into a fresh folder. With `skillDir`, also install the skill the way
- * `npx skills add` and `gh skill install` do: a plain copy in each agent's project skill folder.
- * Without it, this is the baseline: the same project with no skill.
+ * `npx skills add` and `gh skill install` do: a plain copy in each agent's project skill folder, named
+ * `skillName`. Without it, this is the baseline: the same project with no skill.
  */
-export function prepareWorkspace(fixtureDir: string, workspace: string, skillDir?: string) {
+export function prepareWorkspace(fixtureDir: string, workspace: string, skillDir?: string, skillName = "chromagentic") {
   mkdirSync(workspace, { recursive: true });
   cpSync(fixtureDir, workspace, { recursive: true, filter: (src) => !src.endsWith("eval.json") });
   if (!skillDir) return;
-  for (const folder of SKILL_FOLDERS) cpSync(skillDir, join(workspace, folder, "chromagentic"), { recursive: true });
+  for (const folder of SKILL_FOLDERS) cpSync(skillDir, join(workspace, folder, skillName), { recursive: true });
 }
 
 export interface AgentRun {
@@ -55,18 +55,21 @@ export interface AgentRun {
   exitCode: number | null;
 }
 
-export function agentCommand(agent: AgentName, prompt: string, model?: string): [string, string[]] {
+/** `mcpConfig` is a JSON file of extra MCP servers for this run (the Leonardo arm). */
+export function agentCommand(agent: AgentName, prompt: string, model?: string, mcpConfig?: string): [string, string[]] {
   if (agent === "copilot") {
     const args = ["-p", prompt, "--allow-all-tools", "--allow-all-paths", "--output-format", "json"];
+    if (mcpConfig) args.push("--additional-mcp-config", `@${mcpConfig}`);
     return ["copilot", model ? [...args, "--model", model] : args];
   }
   const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"];
+  if (mcpConfig) args.push("--mcp-config", mcpConfig);
   return ["claude", model ? [...args, "--model", model] : args];
 }
 
 /** Run an agent without a terminal. macOS has no `timeout` command, so a timer stops long runs. */
-export function runAgent(agent: AgentName, prompt: string, cwd: string, timeoutMs: number, model?: string): Promise<AgentRun> {
-  const [command, args] = agentCommand(agent, prompt, model);
+export function runAgent(agent: AgentName, prompt: string, cwd: string, timeoutMs: number, model?: string, mcpConfig?: string): Promise<AgentRun> {
+  const [command, args] = agentCommand(agent, prompt, model, mcpConfig);
   const started = Date.now();
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1" } });

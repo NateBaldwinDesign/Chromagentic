@@ -25,8 +25,9 @@ describe("generate", () => {
     const t = io();
     expect(await run(["generate", "theme.json"], t.io)).toBe(0);
     expect(t.out()).toContain(":root, [data-theme=\"light\"]");
-    expect(t.out()).toContain("--color-accent:");
-    expect(t.out()).not.toContain("--color-blue-900:");
+    expect(t.out()).toMatch(/--color-gray-\d+:/);
+    expect(t.out()).toMatch(/--color-blue-on-\d+:/);
+    expect(t.out()).not.toContain("--color-accent:");
     expect(t.out()).toContain("[data-theme=\"dark\"]");
   });
 
@@ -41,7 +42,7 @@ describe("generate", () => {
     await run(["generate", "theme.json", "--format", "json", "--platform", "ios"], t.io);
     const theme = JSON.parse(t.out());
     expect(theme.gamut).toBe("display-p3");
-    expect(theme.modes.light.roles.text.css).toMatch(/^color\(display-p3 /);
+    expect(Object.values<{ css: string }>(theme.modes.light.scales.gray)[0].css).toMatch(/^color\(display-p3 /);
   });
 
   it("writes one DTCG file per mode with --out", async () => {
@@ -56,7 +57,7 @@ describe("generate", () => {
       "light.tokens.json",
     ]);
     const light = JSON.parse(await readFile(join(dir, "tokens", "light.tokens.json"), "utf8"));
-    expect(light.color.text.$value.colorSpace).toBe("oklch");
+    expect(Object.values<{ $value: { colorSpace: string } }>(light.color.gray)[0].$value.colorSpace).toBe("oklch");
     expect(t.err()).toContain("Wrote 6 token files");
   });
 
@@ -65,7 +66,7 @@ describe("generate", () => {
     await run(["generate", "theme.json", "--format", "dtcg"], t.io);
     expect(Object.keys(JSON.parse(t.out()))).toEqual(["light", "dark", "light-high-contrast", "dark-high-contrast", "light-low-contrast", "dark-low-contrast"]);
     await run(["generate", "theme.json", "--out", "out/colors.css"], t.io);
-    expect(await readFile(join(dir, "out", "colors.css"), "utf8")).toContain("--color-text:");
+    expect(await readFile(join(dir, "out", "colors.css"), "utf8")).toMatch(/--color-gray-\d+:/);
   });
 
   it("reports warnings and fails with --strict", async () => {
@@ -109,7 +110,7 @@ describe("machine-readable output", () => {
     expect(await run(["generate", "theme.json", "--format", "json", "--json"], t.io)).toBe(0);
     const report = parse(t);
     expect(report).toMatchObject({ ok: true, engineVersion: "9.9.9", errors: [] });
-    expect(report.output.modes.light.roles.text.css).toMatch(/^oklch/);
+    expect(Object.values<{ css: string }>(report.output.modes.light.scales.gray)[0].css).toMatch(/^oklch/);
     expect(t.err()).toBe("");
   });
 
@@ -151,7 +152,7 @@ describe("validate, standard input, and --platform", () => {
   it("reads settings from standard input with -", async () => {
     const t = io({ stdin: async () => JSON.stringify({ colors: { blue: "#0265dc" }, modes: { light: {} } }) });
     expect(await run(["generate", "-"], t.io)).toBe(0);
-    expect(t.out()).toContain("--color-text:");
+    expect(t.out()).toMatch(/--color-gray-\d+:/);
     const none = io();
     expect(await run(["validate", "-"], none.io)).toBe(2);
     expect(none.err()).toContain("standard input");

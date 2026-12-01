@@ -1,10 +1,12 @@
 /**
  * Agent evals: `npm run eval -- [--agent copilot|claude|all] [--scenario id[,id]|all] [--runs N]
- *   [--baseline | --compare] [--triggers] [--parallel N] [--no-rubric] [--grader copilot|claude]
- *   [--model name] [--timeout minutes] [--keep]`
+ *   [--config baseline,leonardo,chromagentic | --baseline | --compare] [--triggers] [--parallel N]
+ *   [--no-rubric] [--grader copilot|claude] [--model name] [--timeout minutes] [--keep] [--dry-run]`
  *
  * By default each run has the skill installed. `--baseline` runs without it, and `--compare` runs both,
- * so the report shows how much the skill helps. `--triggers` runs the trigger suite instead: prompts
+ * so the report shows how much the skill helps. `--config` picks any mix of arms for the competitive
+ * benchmark: no tool, Adobe's Leonardo skill plus its MCP server, and Chromagentic. `--dry-run` sets up
+ * one project per arm and prints the agent commands without starting any agent (no credits). `--triggers` runs the trigger suite instead: prompts
  * that should and shouldn't load the skill. These start real agents and use AI credits.
  * Build first (`npm run build`) so the bundled engine in the skill folder is current.
  */
@@ -19,10 +21,12 @@ import { parse as parseYaml } from "yaml";
 import { runChecks, type CheckContext } from "./lib/checks";
 import { scoreRun, skillTriggered } from "./lib/outcome";
 import { gradeWithRubric } from "./lib/rubric";
+import { measureEffort } from "./lib/effort";
+import { fetchLeonardoSkill, LEONARDO_COMMIT, LEONARDO_MCP, LEONARDO_SKILL, writeMcpConfig } from "./lib/leonardo";
 import { toReplay } from "./lib/replay";
-import { runPassed, toMarkdown, summarize, triggerSummary, writeReport, type Provenance, type TriggerResult } from "./lib/report";
+import { ARMS, runPassed, toMarkdown, summarize, triggerSummary, writeReport, type Provenance, type TriggerResult } from "./lib/report";
 import { parseTranscript } from "./lib/transcript";
-import { changedFiles, commandExists, prepareWorkspace, readTextFiles, runAgent, SKILL_FOLDERS } from "./lib/workspace";
+import { agentCommand, changedFiles, commandExists, prepareWorkspace, readTextFiles, runAgent, SKILL_FOLDERS } from "./lib/workspace";
 import type { AgentName, Condition, FixtureInfo, RunResult, Scenario, Transcript } from "./lib/types";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -53,17 +57,33 @@ export function folderHash(dir: string): string {
   return hash.digest("hex");
 }
 
-/** Why a run without the skill doesn't count: it could see the skill anyway. Undefined when it's clean. */
-export function contamination(t: Transcript): string | undefined {
-  if (t.skillsLoaded?.some((name) => /chromagentic/i.test(name))) return "the agent listed chromagentic among its loaded skills";
-  if ([...t.commands, ...t.toolArgs, t.finalMessage].some((x) => /chromagentic/i.test(x))) return "the run mentions chromagentic";
+/** Tools an arm must not see: the baseline sees neither, and each tool arm must not see the other. */
+const FORBIDDEN: Record<Condition, string[]> = { baseline: ["chromagentic", "leonardo"], leonardo: ["chromagentic"], skill: ["leonardo"] };
+
+/** Why a run doesn't count: it could see a tool its arm shouldn't have. Undefined when it's clean. */
+export function contamination(t: Transcript, condition: Condition = "baseline"): string | undefined {
+  for (const name of FORBIDDEN[condition]) {
+    const pattern = new RegExp(name, "i");
+    if (t.skillsLoaded?.some((s) => pattern.test(s))) return `the agent listed ${name} among its loaded skills`;
+    if ([...t.commands, ...t.toolArgs, t.finalMessage].some((x) => pattern.test(x))) return `the run mentions ${name}`;
+  }
   return undefined;
 }
 
+/** Turn `--config` names into arms. "chromagentic" is the arm the rest of the evals call "skill". */
+export function parseConfig(text: string): Condition[] {
+  const names: Record<string, Condition> = { baseline: "baseline", none: "baseline", leonardo: "leonardo", chromagentic: "skill", skill: "skill" };
+  const arms = text.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).map((s) => {
+    if (!names[s]) throw new Error(`Unknown arm "${s}". Use baseline, leonardo, or chromagentic.`);
+    return names[s];
+  });
+  return [...new Set(arms)];
+}
+
 /** Skill folders in the user's home that every agent run would see, even the baseline. */
-function userSkillInstalls(): string[] {
+function userSkillInstalls(names: string[]): string[] {
   const homes = [".copilot/skills", ".claude/skills", ".agents/skills", ...SKILL_FOLDERS];
-  return [...new Set(homes)].map((f) => join(homedir(), f, "chromagentic")).filter(existsSync);
+  return [...new Set(homes)].flatMap((f) => names.map((n) => join(homedir(), f, n))).filter(existsSync);
 }
 
 function git(args: string[]): string {
@@ -96,12 +116,15 @@ async function main() {
       baseline: { type: "boolean", default: false },
       compare: { type: "boolean", default: false },
       triggers: { type: "boolean", default: false },
+      config: { type: "string" },
+      "leonardo-skill": { type: "string" },
+      "dry-run": { type: "boolean", default: false },
     },
   });
   const agents: AgentName[] = values.agent === "all" ? ["copilot", "claude"] : [values.agent as AgentName];
   for (const agent of agents) {
     if (agent !== "copilot" && agent !== "claude") throw new Error(`Unknown agent "${agent}". Use copilot, claude, or all.`);
-    if (!commandExists(agent)) throw new Error(`The "${agent}" command isn't installed.`);
+    if (!values["dry-run"] && !commandExists(agent)) throw new Error(`The "${agent}" command isn't installed.`);
   }
   const all = loadScenarios();
   const wanted = values.scenario === "all" ? all : all.filter((s) => values.scenario!.split(",").includes(s.id));
@@ -109,10 +132,13 @@ async function main() {
   const runs = Math.max(1, Number(values.runs));
   const useRubric = !values["no-rubric"];
   const grader = (values.grader as AgentName) ?? agents[0];
-  const conditions: Condition[] = values.compare ? ["baseline", "skill"] : values.baseline ? ["baseline"] : ["skill"];
-  const installed = userSkillInstalls();
-  if (installed.length && (conditions.includes("baseline") || values.triggers))
-    throw new Error(`Chromagentic is installed for every project at ${installed.join(", ")}, so baseline and trigger runs would see it. Move it aside first.`);
+  const conditions: Condition[] = values.config
+    ? parseConfig(values.config)
+    : values.compare ? ["baseline", "skill"] : values.baseline ? ["baseline"] : ["skill"];
+  const watched = conditions.includes("leonardo") || conditions.length > 1 ? ["chromagentic", LEONARDO_SKILL] : ["chromagentic"];
+  const installed = userSkillInstalls(watched);
+  if (installed.length && (conditions.some((c) => c !== "skill") || values.triggers))
+    throw new Error(`A color skill is installed for every project at ${installed.join(", ")}, so other arms would see it. Move it aside first.`);
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   // A neutral name, so the folder path doesn't tell the agent what's being tested.
@@ -130,6 +156,17 @@ async function main() {
     engineVersion: JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version,
     agents: {},
     grader: useRubric ? grader : undefined,
+  };
+  const leonardoSkill = conditions.includes("leonardo")
+    ? values["leonardo-skill"] ?? fetchLeonardoSkill(join(here, ".cache"))
+    : undefined;
+  if (leonardoSkill) provenance.leonardo = { commit: values["leonardo-skill"] ? "local copy" : LEONARDO_COMMIT, mcp: LEONARDO_MCP };
+  /** Set up one arm's project: its skill copied in, and for Leonardo, its MCP server config. */
+  const setUp = (agent: AgentName, condition: Condition, fixtureDir: string, workspace: string): string | undefined => {
+    if (condition === "skill") prepareWorkspace(fixtureDir, workspace, skillDir);
+    else if (condition === "leonardo") prepareWorkspace(fixtureDir, workspace, leonardoSkill, LEONARDO_SKILL);
+    else prepareWorkspace(fixtureDir, workspace);
+    return condition === "leonardo" ? writeMcpConfig(workspace, agent) : undefined;
   };
   const note = (agent: AgentName, t: Transcript) => {
     const a = (provenance.agents[agent] ??= { models: [] });
@@ -169,6 +206,18 @@ async function main() {
     return;
   }
 
+  if (values["dry-run"]) {
+    for (const agent of agents) for (const condition of conditions) {
+      const workspace = join(scratch, `${agent}-${condition}`);
+      const mcp = setUp(agent, condition, join(here, "fixtures", wanted[0].fixture), workspace);
+      const [command, args] = agentCommand(agent, wanted[0].prompt, values.model, mcp);
+      console.log(`\n${agent} · ${ARMS[condition]}\n  project: ${workspace}\n  run: ${command} ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}`);
+    }
+    rmSync(join(resultsDir, stamp), { recursive: true, force: true });
+    console.log(`\nDry run: no agents started. Projects are in ${scratch}.`);
+    return;
+  }
+
   const jobs = agents.flatMap((agent) =>
     wanted.flatMap((scenario) => conditions.flatMap((condition) => Array.from({ length: runs }, (_, i) => ({ agent, scenario, condition, run: i + 1 })))),
   );
@@ -180,8 +229,8 @@ async function main() {
     const fixture = loadFixture(scenario.fixture);
     const id = `${scenario.id}-${agent}-${condition}-${run}`;
     const workspace = join(scratch, randomBytes(4).toString("hex"));
-    prepareWorkspace(fixtureDir, workspace, condition === "skill" ? skillDir : undefined);
-    const out = await runAgent(agent, scenario.prompt, workspace, timeoutMs, values.model);
+    const mcp = setUp(agent, condition, fixtureDir, workspace);
+    const out = await runAgent(agent, scenario.prompt, workspace, timeoutMs, values.model, mcp);
     writeFileSync(join(transcripts, `${id}.jsonl`), out.output);
     const transcript = parseTranscript(agent, out.output);
     note(agent, transcript);
@@ -207,10 +256,11 @@ async function main() {
       metrics.explains = graded.explains;
     }
     if (out.timedOut || transcript.error) metrics.core = 0;
-    const contaminated = condition === "baseline" ? contamination(transcript) : undefined;
+    const contaminated = contamination(transcript, condition);
     const result: RunResult = {
       scenario: scenario.id, agent, condition, run, fixture: fixture.name, durationMs: out.durationMs, workspace, checks, passed: runPassed(checks), metrics, swatches,
       model: transcript.model, agentVersion: transcript.agentVersion, usage: transcript.usage, contaminated,
+      effort: measureEffort(transcript, ctx.original, ctx.changed),
     };
     results.push(result);
     mkdirSync(join(resultsDir, stamp, "replay"), { recursive: true });

@@ -71,9 +71,11 @@ describe("snapToSteps", () => {
   it("puts every target on equal lightness steps, keeping order and floors", () => {
     const { step, distances } = snapToSteps(items, 1);
     for (const item of items) {
-      expect(distances[item.id] / step).toBeCloseTo(Math.round(distances[item.id] / step), 6);
+      // A target held at its minimum stays there; everything else lands on a step.
+      if (Math.abs(distances[item.id] - item.floor) > 1e-9) expect(distances[item.id] / step).toBeCloseTo(Math.round(distances[item.id] / step), 6);
       expect(distances[item.id]).toBeGreaterThanOrEqual(item.floor - 1e-9);
     }
+    expect(distances.subtle).toBe(0.43);
     expect(distances.border).toBeLessThan(distances.subtle);
     expect(distances.subtle).toBeLessThan(distances.text);
   });
@@ -87,11 +89,11 @@ describe("snapToSteps", () => {
 });
 
 describe("role-first themes", () => {
-  it("outputs roles only, with no full scale", () => {
-    const theme = generateTheme({ colors: { brand: "#0066ff" } });
+  it("outputs roles only, with no full scale, when you opt in with roles: {}", () => {
+    const theme = generateTheme({ colors: { brand: "#0066ff" }, roles: {} });
     expect(theme.steps).toEqual([]);
     expect(theme.modes.light.scales).toEqual({});
-    expect(Object.keys(theme.modes.light.roles)).toEqual(["text", "text-subtle", "border", "accent", "accent-hover", "accent-active", "text-on-accent"]);
+    expect(Object.keys(theme.modes.light.roles)).toEqual(["text", "text-subtle", "border", "border-strong", "accent", "accent-hover", "accent-active", "text-on-accent"]);
     const css = toCss(theme);
     expect(css).toMatch(/--color-accent: oklch\(/);
     expect(css).not.toMatch(/--color-brand-/);
@@ -108,23 +110,26 @@ describe("role-first themes", () => {
     for (const mode of Object.values(theme.modes)) {
       const { roles, background } = mode;
       const c = (name: string) => ratio(roles[name].css, background.css);
-      expect(c("text-subtle")).toBeGreaterThanOrEqual(4.5);
+      // Low contrast may go below WCAG: 3:1 for text, 1.5:1 for outlines, icons and fills.
+      const low = mode.settings.contrastMultiplier < 1;
+      expect(c("text-subtle")).toBeGreaterThanOrEqual(low ? 3 : 4.5);
       expect(c("text-strong")).toBeGreaterThan(c("text-subtle"));
       expect(c("text")).toBeGreaterThan(c("text-strong"));
-      expect(c("border")).toBeGreaterThanOrEqual(3);
-      expect(c("icon")).toBeGreaterThanOrEqual(3);
-      expect(c("accent")).toBeGreaterThanOrEqual(3);
+      expect(c("border-strong")).toBeGreaterThanOrEqual(low ? 1.5 : 3);
+      expect(c("border")).toBeLessThan(c("border-strong"));
+      expect(c("icon")).toBeGreaterThanOrEqual(low ? 1.5 : 3);
+      expect(c("accent")).toBeGreaterThanOrEqual(low ? 1.5 : 3);
       expect(c("accent-hover")).toBeGreaterThan(c("accent"));
       expect(c("accent-active")).toBeGreaterThan(c("accent-hover"));
       for (const surface of ["accent", "accent-hover", "accent-active"])
-        expect(ratio(roles["text-on-accent"].css, roles[surface].css)).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(roles["text-on-accent"].css, roles[surface].css)).toBeGreaterThanOrEqual(low ? 3 : 4.5);
     }
     expect(theme.warnings).toEqual([]);
     expect(theme.modes.light.roles["text-on-accent"].against).toBe("accent");
   });
 
   it("keeps a light orange with dark text on it", () => {
-    const light = generateTheme({ colors: { brand: "#FF8C00" }, output: srgb }).modes.light;
+    const light = generateTheme({ colors: { brand: "#FF8C00" }, roles: {}, output: srgb }).modes.light;
     const accent = ratio(light.roles.accent.css, light.background.css);
     expect(accent).toBeGreaterThanOrEqual(3);
     expect(accent).toBeLessThan(4);
@@ -132,7 +137,7 @@ describe("role-first themes", () => {
   });
 
   it("keeps a deep purple deep, with white text on it", () => {
-    const light = generateTheme({ colors: { brand: "#6d28d9" }, output: srgb }).modes.light;
+    const light = generateTheme({ colors: { brand: "#6d28d9" }, roles: {}, output: srgb }).modes.light;
     const accent = ratio(light.roles.accent.css, light.background.css);
     expect(accent).toBeGreaterThan(5.5);
     expect(accent).toBeLessThan(7.5);
@@ -150,7 +155,7 @@ describe("role-first themes", () => {
   });
 
   it("supports APCA roles", () => {
-    const theme = generateTheme({ colors: { brand: "#0066ff" }, formula: "apca", output: srgb });
+    const theme = generateTheme({ colors: { brand: "#0066ff" }, roles: {}, formula: "apca", output: srgb });
     const { roles, background } = theme.modes.light;
     expect(Math.abs(contrast(roles["text-subtle"].css, background.css, "apca"))).toBeGreaterThanOrEqual(60);
     expect(Math.abs(contrast(roles.accent.css, background.css, "apca"))).toBeGreaterThanOrEqual(45);
@@ -177,9 +182,9 @@ describe("reference roles", () => {
   const base = { colors: { brand: "#0066ff" }, steps: true, status: false } as const;
 
   it("warns when a reference you write is below the minimum for its kind", () => {
-    const t = generateTheme({ ...base, roles: { border: "gray.300" } });
-    expect(t.warnings.join()).toMatch(/border → gray\.300 \(needs at least 3:1 for border/);
-    expect(t.modes.light.roles.border.minimum).toBe(3);
+    const t = generateTheme({ ...base, roles: { "border-strong": "gray.300" } });
+    expect(t.warnings.join()).toMatch(/border-strong → gray\.300 \(needs at least 3:1 for border/);
+    expect(t.modes.light.roles["border-strong"].minimum).toBe(3);
   });
 
   it("lets decorative references opt out with a kind", () => {
@@ -208,11 +213,45 @@ describe("hex fallbacks", () => {
 });
 
 describe("APCA minimums", () => {
-  it("gives borders the same Lc 45 minimum as icons and accents", () => {
-    const t = generateTheme({ colors: { brand: "#0066ff" }, formula: "apca" });
+  it("gives control borders the same Lc 45 minimum as icons and accents", () => {
+    const t = generateTheme({ colors: { brand: "#0066ff" }, roles: {}, formula: "apca" });
     for (const mode of Object.values(t.modes)) {
-      expect(mode.roles.border.minimum).toBeGreaterThanOrEqual(45);
-      expect(Math.abs(contrast(mode.roles.border.css, mode.background.css, "apca"))).toBeGreaterThanOrEqual(45 - 1e-3);
+      const minimum = mode.settings.contrastMultiplier < 1 ? 30 : 45;
+      expect(mode.roles["border-strong"].minimum).toBeGreaterThanOrEqual(minimum);
+      expect(Math.abs(contrast(mode.roles["border-strong"].css, mode.background.css, "apca"))).toBeGreaterThanOrEqual(minimum - 1e-3);
     }
+  });
+});
+
+describe("contrast modes", () => {
+  const theme = generateTheme({ colors: { brand: "#7c3aed" }, roles: {}, output: srgb });
+  const c = (mode: string, name: string) => ratio(theme.modes[mode].roles[name].css, theme.modes[mode].background.css);
+
+  it("keeps regular text close to WCAG, so high contrast is a big step up", () => {
+    expect(c("light", "text-subtle")).toBeLessThan(6);
+    expect(c("light-high-contrast", "text")).toBeGreaterThan(19);
+    expect(c("light-high-contrast", "text-subtle")).toBeGreaterThan(2 * c("light", "text-subtle"));
+  });
+
+  it("lets low contrast go below WCAG, but not below 3:1 for text", () => {
+    for (const mode of ["light-low-contrast", "dark-low-contrast"]) {
+      expect(c(mode, "text-subtle")).toBeLessThan(4.5);
+      expect(c(mode, "text-subtle")).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("swaps a solid fill to a subtle one with dark text in light low contrast, and says so", () => {
+    const { roles, background } = theme.modes["light-low-contrast"];
+    expect(ratio(roles.accent.css, background.css)).toBeLessThan(2);
+    expect(ratio(roles["text-on-accent"].css, "#000000")).toBeLessThan(ratio(roles["text-on-accent"].css, "#ffffff"));
+    expect(ratio(roles["text-on-accent"].css, roles.accent.css)).toBeGreaterThanOrEqual(4.5);
+    expect(theme.issues.find((i) => i.code === "subtle-fill" && i.mode === "light-low-contrast")?.message).toMatch(/subtle fill with dark text/);
+    expect(theme.issues.some((i) => i.code === "subtle-fill" && !i.mode.endsWith("low-contrast"))).toBe(false);
+    expect(ratio(theme.modes.light.roles.accent.css, theme.modes.light.background.css)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("uses a smaller high-contrast multiplier for APCA so text levels stay apart", () => {
+    const n = normalizeConfig({ colors: { brand: "#7c3aed" }, formula: "apca" });
+    expect(n.modes.find((m) => m.name === "light-high-contrast")!.contrastMultiplier).toBe(1.5);
   });
 });

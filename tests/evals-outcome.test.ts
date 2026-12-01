@@ -177,10 +177,14 @@ describe("outcome scores", () => {
     expect(gamutFit(mixed)).toBe(1);
     expect(formatFit(mixed)).toBe(0.5);
     expect(gamutFit(ctx({ "a.css": ":root { --a: oklch(60% 0.5 30); }" }))).toBe(0);
-    expect(gamutFit(ctx({}))).toBe(0);
+    expect(gamutFit(ctx({}))).toBeNull();
     // When the user asks for hex, hex is the right syntax.
     const hexWanted = ctx({ "a.css": ":root { --b: #336699; }" }, { scenario: { id: "t", fixture: "css", prompt: "x", expectFormat: "hex" } });
     expect(formatFit(hexWanted)).toBe(1);
+    // Only the user's own color in an existing project: nothing to grade.
+    expect(formatFit(ctx({ "a.css": ":root { --b: #111111; }" }, { original: new Map([["a.css", ":root { --b: #111111; }"]]) }))).toBeNull();
+    // Keeping an existing hex project in hex is right too.
+    expect(formatFit(ctx({ "a.css": ":root { --b: #336699; }" }, { original: new Map([["a.css", ":root { --b: #111111; }"]]) }))).toBe(1);
     expect(moodMatch(ctx({ "a.css": ":root { --a: oklch(65% 0.25 145); --b: #888888; }" }))).toBe(1);
     expect(moodMatch(ctx({ "a.css": ":root { --a: oklch(65% 0.06 60); }" }))).toBe(0);
     expect(moodMatch(ctx({}, { scenario: { id: "t", fixture: "css", prompt: "x" } }))).toBeNull();

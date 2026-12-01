@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { generateTheme } from "../../src/index";
+import { contrast } from "../../src/math/contrast";
+import { checkCvd } from "../../src/theme/feedbackHues";
 import { moodText } from "./moodWords";
 import type { ThemeConfig, Theme } from "../../src/index";
 import { engineColors, extractColors, matchesEngine, type ColorLiteral } from "./colors";
@@ -124,13 +126,29 @@ function checkEngineColors(ctx: CheckContext, settings: FoundSettings | undefine
   return fail(name, `${detail}. Not from the engine: ${misses.slice(0, 4).map((m) => `${m.literal.text} (${m.path})`).join(", ")}`);
 }
 
+/** The color syntax most of the original project's colors use, if it has any. */
+export function projectSyntax(original: Map<string, string>): ColorLiteral["kind"] | undefined {
+  const counts = new Map<ColorLiteral["kind"], number>();
+  for (const [path, text] of original) {
+    if (path.endsWith(".md")) continue;
+    for (const l of extractColors(text, path)) counts.set(l.kind, (counts.get(l.kind) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+const SYNTAX_NAME: Record<string, string> = { p3: "Display P3", hex: "hex", oklch: "OKLCH" };
+
 function checkFormat(ctx: CheckContext, settings: FoundSettings | undefined): CheckResult {
   const name = "format";
   const colors = gradedColors(ctx, settings?.path);
-  if (colors.length === 0) return fail(name, "No new colors to check.");
+  if (colors.length === 0)
+    return projectSyntax(ctx.original) ? skip(name, "Only colors the user gave or the project had; nothing new to check.") : fail(name, "No new colors to check.");
   const want = ctx.scenario.expectFormat ?? ctx.fixture.expectFormat;
-  const right = colors.filter(({ literal }) => literal.kind === want).length;
-  const detail = `${pct(right, colors.length)} of colors are ${want === "p3" ? "Display P3" : want === "hex" ? "hex" : "OKLCH"} (wanted for ${ctx.scenario.expectFormat ? "this request" : ctx.fixture.platform})`;
+  // Keeping an existing project's own syntax is right too (the skill asks before upgrading it).
+  const own = ctx.scenario.expectFormat ? undefined : projectSyntax(ctx.original);
+  const right = colors.filter(({ literal }) => literal.kind === want || literal.kind === own).length;
+  const also = own && own !== want ? ` or the project's own ${SYNTAX_NAME[own] ?? own}` : "";
+  const detail = `${pct(right, colors.length)} of colors are ${SYNTAX_NAME[want] ?? want}${also} (wanted for ${ctx.scenario.expectFormat ? "this request" : ctx.fixture.platform})`;
   return right / colors.length >= 0.8 ? pass(name, `${detail}.`) : fail(name, `${detail}.`);
 }
 
@@ -192,6 +210,10 @@ function stripCss(text: string) {
 }
 
 /** Lightweight, offline CSS check: braces balance, and every `var(--x)` used is defined somewhere. */
+// Tailwind v4 defines these itself, so referencing them is fine.
+const TAILWIND_BUILT_IN =
+  /^--color-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950)|black|white)$/;
+
 export function cssProblems(files: Map<string, string>, options: { tailwind?: boolean } = {}): string[] {
   const problems: string[] = [];
   const defined = new Set<string>();
@@ -211,7 +233,7 @@ export function cssProblems(files: Map<string, string>, options: { tailwind?: bo
     for (const m of text.matchAll(/var\(\s*(--[\w-]+)\s*(,)?/g)) if (!m[2]) used.set(m[1], path);
   }
   for (const [name, path] of used) {
-    if (defined.has(name) || (options.tailwind && name.startsWith("--tw-"))) continue;
+    if (defined.has(name) || (options.tailwind && (name.startsWith("--tw-") || TAILWIND_BUILT_IN.test(name)))) continue;
     problems.push(`${path}: ${name} is used but never defined`);
   }
   if (options.tailwind && ![...files].some(([p, t]) => p.endsWith(".css") && /@import\s+["']tailwindcss["']/.test(t))) {
@@ -289,8 +311,43 @@ export function checkBuild(ctx: CheckContext, settings: FoundSettings | undefine
   }
 }
 
+const PALETTE = /chromagentic(?:\.mjs|\/dist\/cli\/index\.js)?["']?\s+palette\b|generate-palette|generatePalette\s*\(/;
+
+/** Chart tasks: the agent ran the palette tool and wrote enough distinct, visible new colors. */
+export function checkChart(ctx: CheckContext, chart: NonNullable<Scenario["chart"]>): CheckResult[] {
+  const ran = ctx.transcript.commands.find((c) => PALETTE.test(c));
+  const used = ran ? pass("used-engine", `Ran: ${ran.slice(0, 120)}`) : fail("used-engine", "Never ran `chromagentic palette`.");
+  const seen = new Map<string, string>();
+  for (const { literal } of gradedColors(ctx)) seen.set(literal.color.toString({ format: "hex" }), literal.text);
+  const background = chart.background ?? "#ffffff";
+  const hexes = [...seen.keys()].filter((hex) => contrast(hex, background) >= 3);
+  if (hexes.length < chart.count)
+    return [used, fail("chart-palette", `Wanted ${chart.count} new chart colors with 3:1 on ${background}; found ${hexes.length} of ${seen.size}.`)];
+  const cvd = checkCvd(Object.fromEntries(hexes.map((hex) => [hex, hex])), 11);
+  const detail = `${hexes.length} chart colors reach 3:1`;
+  return [
+    used,
+    cvd.pass ? pass("chart-palette", `${detail} and stay distinct for color-blind people.`) : fail("chart-palette", `${detail}, but ${cvd.failing.length} pair(s) look alike for color-blind people.`),
+    checkReferences(ctx),
+  ];
+}
+
 export function runChecks(ctx: CheckContext): CheckResult[] {
+  if (ctx.scenario.chart) return checkChart(ctx, ctx.scenario.chart);
   const settings = findSettings(ctx.files);
+  // Fixes, brand swaps, and new modes in an existing project don't need a settings file left behind; the core
+  // scores grade the colors themselves.
+  if (!settings && projectSyntax(ctx.original)) {
+    const why = "Existing project with no settings file left behind, which the skill allows; the core scores grade the colors.";
+    return [
+      checkUsedEngine(ctx),
+      ...["settings-file", "contrast", "engine-colors", "modes"].map((n) => skip(n, why)),
+      checkFormat(ctx, settings),
+      checkDescriptive(ctx, settings),
+      checkReferences(ctx),
+      checkBuild(ctx, settings),
+    ];
+  }
   return [
     checkUsedEngine(ctx),
     checkSettings(settings),

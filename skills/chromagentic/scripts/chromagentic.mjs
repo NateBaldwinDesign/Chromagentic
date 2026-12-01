@@ -4,7 +4,7 @@
 
 // src/cli/run.ts
 import { mkdir, readFile, writeFile } from "fs/promises";
-import { dirname, join, resolve } from "path";
+import { basename, dirname, join, resolve as resolve2 } from "path";
 import { parseArgs } from "util";
 
 // node_modules/colorjs.io/src/multiply-matrices.js
@@ -48,11 +48,11 @@ function type(o) {
   let str = Object.prototype.toString.call(o);
   return (str.match(/^\[object\s+(.*?)\]$/)[1] || "").toLowerCase();
 }
-function serializeNumber(n2, { precision, unit }) {
+function serializeNumber(n2, { precision, unit: unit2 }) {
   if (isNone(n2)) {
     return "none";
   }
-  return toPrecision(n2, precision) + (unit ?? "");
+  return toPrecision(n2, precision) + (unit2 ?? "");
 }
 function isNone(n2) {
   return Number.isNaN(n2) || n2 instanceof Number && n2?.none;
@@ -91,15 +91,15 @@ function parseFunction(str) {
       let match = rawArg.match(unitValueRegex);
       let arg = rawArg;
       if (match) {
-        let unit = match[0];
-        let unitlessArg = arg.slice(0, -unit.length);
-        if (unit === "%") {
+        let unit2 = match[0];
+        let unitlessArg = arg.slice(0, -unit2.length);
+        if (unit2 === "%") {
           arg = new Number(unitlessArg / 100);
           arg.type = "<percentage>";
         } else {
-          arg = new Number(unitlessArg * angleFactor[unit]);
+          arg = new Number(unitlessArg * angleFactor[unit2]);
           arg.type = "<angle>";
-          arg.unit = unit;
+          arg.unit = unit2;
         }
       } else if (isNumberRegex.test(arg)) {
         arg = new Number(arg);
@@ -1650,9 +1650,9 @@ function fromCam16(cam16, env) {
   const A = env.aW * spow(Jroot, 2 / env.c / env.z);
   const p1 = 5e4 / 13 * env.nc * env.ncb * et;
   const p2 = A / env.nbb;
-  const r = 23 * (p2 + 0.305) * zdiv(t, 23 * p1 + t * (11 * cosh + 108 * sinh));
-  const a = r * cosh;
-  const b2 = r * sinh;
+  const r2 = 23 * (p2 + 0.305) * zdiv(t, 23 * p1 + t * (11 * cosh + 108 * sinh));
+  const a = r2 * cosh;
+  const b2 = r2 * sinh;
   const rgb_c = unadapt(
     multiplyMatrices(m12, [p2, a, b2]).map((c) => {
       return c * 1 / 1403;
@@ -2489,20 +2489,20 @@ var hsl_default = new ColorSpace({
   fromBase: (rgb) => {
     let max = Math.max(...rgb);
     let min = Math.min(...rgb);
-    let [r, g2, b2] = rgb;
+    let [r2, g2, b2] = rgb;
     let [h, s, l] = [NaN, 0, (min + max) / 2];
     let d2 = max - min;
     if (d2 !== 0) {
       s = l === 0 || l === 1 ? 0 : (max - l) / Math.min(l, 1 - l);
       switch (max) {
-        case r:
+        case r2:
           h = (g2 - b2) / d2 + (g2 < b2 ? 6 : 0);
           break;
         case g2:
-          h = (b2 - r) / d2 + 2;
+          h = (b2 - r2) / d2 + 2;
           break;
         case b2:
-          h = (r - g2) / d2 + 4;
+          h = (r2 - g2) / d2 + 4;
       }
       h = h * 60;
     }
@@ -2868,11 +2868,11 @@ function serializeOklch(lightness, chroma, hue, suffix, settings) {
 }
 var serializedCache = /* @__PURE__ */ new Map();
 function serializeLinearOutputColor(linear, settings) {
-  const key = `${linear.join(",")}|${JSON.stringify(settings)}`;
-  const cached = serializedCache.get(key);
+  const key2 = `${linear.join(",")}|${JSON.stringify(settings)}`;
+  const cached = serializedCache.get(key2);
   if (cached !== void 0) return cached;
   const css = serializeLinearUncached(linear, settings);
-  serializedCache.set(key, css);
+  serializedCache.set(key2, css);
   if (serializedCache.size > 4096) serializedCache.delete(serializedCache.keys().next().value);
   return css;
 }
@@ -3017,9 +3017,9 @@ function luminance([red, green, blue], gamut = "srgb") {
 function contrastRatio(first, second) {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
-function targetLuminance(background, targetContrast, isDark) {
+function targetLuminance(background, targetContrast, isDark2) {
   return clamp01(
-    isDark ? (background + 0.05) / targetContrast - 0.05 : targetContrast * (background + 0.05) - 0.05
+    isDark2 ? (background + 0.05) / targetContrast - 0.05 : targetContrast * (background + 0.05) - 0.05
   );
 }
 function linearToOklab([red, green, blue]) {
@@ -3143,164 +3143,6 @@ function deltaE(first, second) {
     first[0] - second[0],
     first[1] - second[1],
     first[2] - second[2]
-  );
-}
-
-// src/math/outputContrast.ts
-var parsedOutputs = /* @__PURE__ */ new Map();
-var parsedCharacters = 0;
-function parsedOutput(css, gamut) {
-  const key = `${gamut}\0${css}`;
-  const cached = parsedOutputs.get(key);
-  if (cached) return cached;
-  const entry = { color: new Color(css) };
-  if (key.length > 512) return entry;
-  while (parsedOutputs.size >= 4096 || parsedCharacters + key.length > 262144) {
-    const oldest = parsedOutputs.keys().next().value;
-    if (oldest === void 0) break;
-    parsedOutputs.delete(oldest);
-    parsedCharacters -= oldest.length;
-  }
-  parsedOutputs.set(key, entry);
-  parsedCharacters += key.length;
-  return entry;
-}
-function parsedOutputLinear(css, gamut) {
-  const entry = parsedOutput(css, gamut);
-  if (entry.linear) return [...entry.linear];
-  const parsed = entry.color;
-  if (parsed.space.id === "oklch" && Number(parsed.coords[1]) === 0) {
-    const neutral = Number(parsed.coords[0]) ** 3;
-    entry.linear = [neutral, neutral, neutral];
-    return [neutral, neutral, neutral];
-  }
-  const color = parsed.to(`${colorJsSpace(gamut)}-linear`);
-  const values = color.coords.map(Number);
-  if (values.length !== 3 || !values.every(Number.isFinite))
-    throw new Error(`Cannot measure output color ${css}.`);
-  entry.linear = [values[0], values[1], values[2]];
-  return [...entry.linear];
-}
-function renderedOutputLinear(css, backgroundCss, gamut) {
-  const foregroundEntry = parsedOutput(css, gamut), backgroundEntry = parsedOutput(backgroundCss, gamut);
-  const foreground = foregroundEntry.color, background = backgroundEntry.color;
-  if (Number(background.alpha) !== 1)
-    throw new Error("A contrast background must be opaque.");
-  const alpha = Number(foreground.alpha);
-  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1)
-    throw new Error("A contrast foreground has invalid opacity.");
-  const encodedChannels = (entry) => {
-    if (entry.encoded) return entry.encoded;
-    const color = entry.color;
-    if (color.space.id === "oklch" && Number(color.coords[1]) === 0) {
-      const neutral = toGamma(Number(color.coords[0]) ** 3, gamut);
-      entry.encoded = [neutral, neutral, neutral];
-    } else {
-      entry.encoded = color.to(colorJsSpace(gamut)).coords.map(Number);
-    }
-    return entry.encoded;
-  };
-  const fg = encodedChannels(foregroundEntry), bg = encodedChannels(backgroundEntry);
-  const encoded = fg.map(
-    (channel, index) => channel * alpha + bg[index] * (1 - alpha)
-  );
-  if (!encoded.every(Number.isFinite))
-    throw new Error("Cannot measure the composited output color.");
-  return [
-    toLinear(encoded[0], gamut),
-    toLinear(encoded[1], gamut),
-    toLinear(encoded[2], gamut)
-  ];
-}
-function measureOutputContrast(css, backgroundCss, gamut) {
-  return contrastRatio(
-    luminance(renderedOutputLinear(css, backgroundCss, gamut), gamut),
-    luminance(parsedOutputLinear(backgroundCss, gamut), gamut)
-  );
-}
-function validateTarget(target) {
-  if (!Number.isFinite(target) || target < 1 || target > 21)
-    throw new Error("Choose a finite contrast target from 1:1 to 21:1.");
-}
-function enforceOutputContrast(candidate, backgroundCss, target, settings, isDark, _source) {
-  void _source;
-  validateTarget(target);
-  const gamut = outputGamut(settings);
-  const evaluations = /* @__PURE__ */ new Map();
-  const evaluate = (linear) => {
-    const css = serializeLinearOutputColor(linear, settings);
-    const previous = evaluations.get(css);
-    if (previous) return previous;
-    const result = {
-      css,
-      linear: parsedOutputLinear(css, gamut),
-      measuredContrast: measureOutputContrast(css, backgroundCss, gamut)
-    };
-    evaluations.set(css, result);
-    return result;
-  };
-  const initial = evaluate(candidate);
-  if (initial.measuredContrast >= target) return initial;
-  const endpoint = isDark ? [0, 0, 0] : [1, 1, 1];
-  let best = evaluate(endpoint);
-  if (best.measuredContrast < target) return best;
-  let low = 0, high = 1;
-  for (let iteration = 0; iteration < 46; iteration += 1) {
-    const fraction = (low + high) / 2;
-    const result = evaluate(
-      mapLinearRgb(
-        candidate,
-        (channel, index) => channel + fraction * (endpoint[index] - channel)
-      )
-    );
-    if (result.measuredContrast >= target) {
-      high = fraction;
-      best = result;
-    } else low = fraction;
-  }
-  return best;
-}
-
-// src/math/apca.ts
-var NORM_BG = 0.56;
-var NORM_TXT = 0.57;
-var REV_TXT = 0.62;
-var REV_BG = 0.65;
-var BLK_THRS = 0.022;
-var BLK_CLMP = 1.414;
-var SCALE = 1.14;
-var OFFSET = 0.027;
-var LO_CLIP = 0.1;
-var DELTA_Y_MIN = 5e-4;
-var MAX_APCA = 108;
-function apcaLuminance(encoded) {
-  const lin = (value) => Math.sign(value) * Math.abs(value) ** 2.4;
-  return lin(encoded[0]) * 0.2126729 + lin(encoded[1]) * 0.7151522 + lin(encoded[2]) * 0.072175;
-}
-function softClamp(y) {
-  return y >= BLK_THRS ? y : y + (BLK_THRS - y) ** BLK_CLMP;
-}
-function apcaFromLuminance(textY, backgroundY, smooth = true) {
-  const txt = softClamp(textY);
-  const bg = softClamp(backgroundY);
-  if (Math.abs(bg - txt) < DELTA_Y_MIN) return 0;
-  const raw = bg > txt ? (bg ** NORM_BG - txt ** NORM_TXT) * SCALE : (bg ** REV_BG - txt ** REV_TXT) * SCALE;
-  const magnitude = Math.abs(raw);
-  const sign = Math.sign(raw);
-  if (magnitude < LO_CLIP) {
-    return smooth ? sign * magnitude * ((LO_CLIP - OFFSET) / LO_CLIP) * 100 : 0;
-  }
-  return sign * (magnitude - OFFSET) * 100;
-}
-function srgbCoords(color) {
-  const parsed = typeof color === "string" ? new Color(color) : color;
-  return parsed.to("srgb").coords.map((value) => Number(value) || 0);
-}
-function apcaContrast(text, background, smooth = true) {
-  return apcaFromLuminance(
-    apcaLuminance(srgbCoords(text)),
-    apcaLuminance(srgbCoords(background)),
-    smooth
   );
 }
 
@@ -3661,220 +3503,47 @@ function applyPolarityCompensation(document) {
   };
 }
 
-// src/scales/colorAtContrast.ts
-var generationCache = /* @__PURE__ */ new WeakMap();
-function createGeneratedColor(linear, backgroundLuminance2, scaleData) {
-  return {
-    linear,
-    hex: linearToHex(linear, scaleData.gamut),
-    css: outputColorCss(linear, scaleData.output, scaleData.gamut),
-    measuredContrast: contrastRatio(
-      luminance(linear, scaleData.gamut),
-      backgroundLuminance2
-    )
-  };
+// src/math/apca.ts
+var NORM_BG = 0.56;
+var NORM_TXT = 0.57;
+var REV_TXT = 0.62;
+var REV_BG = 0.65;
+var BLK_THRS = 0.022;
+var BLK_CLMP = 1.414;
+var SCALE = 1.14;
+var OFFSET = 0.027;
+var LO_CLIP = 0.1;
+var DELTA_Y_MIN = 5e-4;
+var MAX_APCA = 108;
+function apcaLuminance(encoded) {
+  const lin = (value) => Math.sign(value) * Math.abs(value) ** 2.4;
+  return lin(encoded[0]) * 0.2126729 + lin(encoded[1]) * 0.7151522 + lin(encoded[2]) * 0.072175;
 }
-function generateColors(scaleData, background, targetContrast, sideOverride) {
-  const cacheKey = JSON.stringify([background, targetContrast, sideOverride]);
-  const cache = generationCache.get(scaleData.anchors) ?? /* @__PURE__ */ new Map();
-  const cached = cache.get(cacheKey);
-  if (cached) return cached;
-  const backgroundCss = outputColorCss(
-    background,
-    scaleData.output,
-    scaleData.gamut
-  );
-  if (typeof scaleData.output === "object")
-    background = parsedOutputLinear(backgroundCss, scaleData.gamut);
-  const backgroundLuminance2 = luminance(background, scaleData.gamut);
-  const isDark = sideOverride ?? backgroundLuminance2 > 0.1791;
-  const desiredLuminance = targetLuminance(
-    backgroundLuminance2,
-    targetContrast,
-    isDark
-  );
-  const extremity = scaleData.neutral ? 1 : clamp01((1 - targetContrast) / 11);
-  const endpoint = isDark ? 0 : 1;
-  const sourceLuminance = clamp01(
-    desiredLuminance + extremity * (endpoint - desiredLuminance)
-  );
-  const source = readAnchors(scaleData.anchors, sourceLuminance);
-  const sourceDifference = isDark ? Math.min(
-    luminance(source, scaleData.gamut) - backgroundLuminance2,
-    -1e-4
-  ) : Math.max(
-    luminance(source, scaleData.gamut) - backgroundLuminance2,
-    1e-4
-  );
-  const alpha = clamp01(
-    (desiredLuminance - backgroundLuminance2) / sourceDifference
-  );
-  const dynamicLinear = mapLinearRgb(
-    source,
-    (channel, index) => alpha * channel + (1 - alpha) * background[index]
-  );
-  const opaqueLinear = readAnchors(scaleData.anchors, desiredLuminance);
-  const final = (linear) => {
-    if (typeof scaleData.output !== "object")
-      return createGeneratedColor(linear, backgroundLuminance2, scaleData);
-    const result2 = enforceOutputContrast(
-      linear,
-      backgroundCss,
-      targetContrast,
-      scaleData.output,
-      isDark,
-      scaleData.scale.name
-    );
-    return { ...result2, hex: linearToHex(result2.linear, scaleData.gamut) };
-  };
-  let dynamic;
-  let opaque;
-  const resolveOpaque = () => opaque ??= final(opaqueLinear);
-  const result = {
-    targetContrast,
-    targetLuminance: desiredLuminance,
-    sourceLuminance,
-    alpha,
-    isDark,
-    sourceLinear: source,
-    get dynamic() {
-      return dynamic ??= final(dynamicLinear);
-    },
-    get opaque() {
-      return resolveOpaque();
-    },
-    get chromaDeltaE() {
-      return deltaE(
-        linearToOklab(
-          convertLinearGamut(result.dynamic.linear, scaleData.gamut, "srgb")
-        ),
-        linearToOklab(
-          convertLinearGamut(resolveOpaque().linear, scaleData.gamut, "srgb")
-        )
-      );
-    }
-  };
-  cache.set(cacheKey, result);
-  if (cache.size > 128) cache.delete(cache.keys().next().value);
-  generationCache.set(scaleData.anchors, cache);
-  return result;
+function softClamp(y) {
+  return y >= BLK_THRS ? y : y + (BLK_THRS - y) ** BLK_CLMP;
 }
-
-// src/scales/apcaGeneration.ts
-function encodeSrgb(channel) {
-  const t = RGB_TRANSFER.srgb;
-  const magnitude = Math.abs(channel);
-  const encoded = magnitude <= t.linearThreshold ? magnitude * t.slope : t.factor * magnitude ** t.exponent - t.offset;
-  return Math.sign(channel) * encoded;
-}
-function apcaLuminanceOfLinear(linear, gamut) {
-  return apcaLuminance(convertLinearGamut(linear, gamut, "srgb").map(encodeSrgb));
-}
-function apcaPrefersDark(background, gamut) {
-  const bgY = apcaLuminanceOfLinear(background, gamut);
-  return Math.abs(apcaFromLuminance(0, bgY)) >= Math.abs(apcaFromLuminance(1, bgY));
-}
-function generateApcaColor(scaleData, background, backgroundCss, target, settings, isDark) {
-  const gamut = outputGamut(settings);
-  const bgY = apcaLuminanceOfLinear(background, gamut);
-  const bgLum = luminance(background, gamut);
-  const at = (fraction2) => {
-    const lum = bgLum + fraction2 * ((isDark ? 0 : 1) - bgLum);
-    return readAnchors(scaleData.anchors, lum);
-  };
-  const fast = (linear) => Math.abs(apcaFromLuminance(apcaLuminanceOfLinear(linear, gamut), bgY));
-  const measure = (linear) => {
-    const css = serializeLinearOutputColor(linear, settings);
-    return { css, linear: parsedOutputLinear(css, gamut), measuredContrast: Math.abs(apcaContrast(css, backgroundCss)) };
-  };
-  let low = 0;
-  let high = 1;
-  if (fast(at(1)) < target) {
-    const endpoint = isDark ? [0, 0, 0] : [1, 1, 1];
-    return { ...measure(endpoint), isDark };
+function apcaFromLuminance(textY, backgroundY, smooth = true) {
+  const txt = softClamp(textY);
+  const bg = softClamp(backgroundY);
+  if (Math.abs(bg - txt) < DELTA_Y_MIN) return 0;
+  const raw = bg > txt ? (bg ** NORM_BG - txt ** NORM_TXT) * SCALE : (bg ** REV_BG - txt ** REV_TXT) * SCALE;
+  const magnitude = Math.abs(raw);
+  const sign = Math.sign(raw);
+  if (magnitude < LO_CLIP) {
+    return smooth ? sign * magnitude * ((LO_CLIP - OFFSET) / LO_CLIP) * 100 : 0;
   }
-  for (let i = 0; i < 40; i += 1) {
-    const middle = (low + high) / 2;
-    if (fast(at(middle)) >= target) high = middle;
-    else low = middle;
-  }
-  let fraction = high;
-  let result = measure(at(fraction));
-  for (let i = 0; i < 60 && result.measuredContrast < target && fraction < 1; i += 1) {
-    fraction = Math.min(1, fraction + 2e-3);
-    result = measure(at(fraction));
-  }
-  if (result.measuredContrast < target) {
-    const endpoint = isDark ? [0, 0, 0] : [1, 1, 1];
-    const towardEnd = mapLinearRgb(result.linear, (c, i) => c + 0.5 * (endpoint[i] - c));
-    const fallback = measure(towardEnd);
-    if (fallback.measuredContrast >= target) result = fallback;
-  }
-  return { ...result, isDark };
+  return sign * (magnitude - OFFSET) * 100;
 }
-
-// src/theme/surfaceGeneration.ts
-function goesLight(surface, reference, gamut) {
-  return !surface.forceDark && (surface.contrast ?? 1) <= 1.05 / (luminance(reference, gamut) + 0.05);
+function srgbCoords(color) {
+  const parsed = typeof color === "string" ? new Color(color) : color;
+  return parsed.to("srgb").coords.map((value) => Number(value) || 0);
 }
-function deriveBaseSurface(surface, reference, gamut) {
-  const contrast2 = surface.contrast ?? 1;
-  const referenceLuminance = luminance(reference, gamut);
-  if (goesLight(surface, reference, gamut)) {
-    const maximum = Math.max(...reference, 1e-6);
-    const target2 = contrast2 * (referenceLuminance + 0.05) - 0.05;
-    const alpha = clamp01(
-      (target2 - referenceLuminance) / Math.max(referenceLuminance / maximum - referenceLuminance, 1e-6)
-    );
-    return mapLinearRgb(
-      reference,
-      (channel) => clamp01(channel + alpha * (channel / maximum - channel))
-    );
-  }
-  const target = (referenceLuminance + 0.05) / contrast2 - 0.05;
-  const factor = target / Math.max(referenceLuminance, 1e-6);
-  return mapLinearRgb(reference, (channel) => clamp01(factor * channel));
-}
-function surfaceLinear(surface, document, parent) {
-  const gamut = renderGamutForOutput(document.settings.colorOutput);
-  const base = resolvedBackgroundLinear(document);
-  if (surface.base) return base;
-  const reference = surface.reference === "base" || !parent ? base : parent;
-  if (!surface.sourceScaleId && (!surface.source || surface.source === "base")) {
-    const referenceCss = outputColorCss(
-      reference,
-      document.settings.colorOutput,
-      gamut
-    );
-    const actualReference = parsedOutputLinear(referenceCss, gamut);
-    return enforceOutputContrast(
-      deriveBaseSurface(surface, actualReference, gamut),
-      referenceCss,
-      surface.contrast ?? 1,
-      document.settings.colorOutput,
-      !goesLight(surface, actualReference, gamut),
-      surface.name
-    ).linear;
-  }
-  const scale = document.scales.find(
-    (candidate) => surface.sourceScaleId ? candidate.id === surface.sourceScaleId : candidate.name === surface.source
+function apcaContrast(text, background, smooth = true) {
+  return apcaFromLuminance(
+    apcaLuminance(srgbCoords(text)),
+    apcaLuminance(srgbCoords(background)),
+    smooth
   );
-  if (!scale)
-    throw new Error(`Surface ${surface.id} has an unresolved tint source.`);
-  return generateColors(
-    buildScaleData(scale, document.settings.colorOutput),
-    reference,
-    surface.contrast ?? 1,
-    !goesLight(surface, reference, gamut)
-  ).dynamic.linear;
-}
-function resolvedBackgroundLinear(document) {
-  const scale = document.scales.find((item) => item.id === document.backgroundScaleId) ?? document.scales[0];
-  return resolveScaleColorAtLightness(
-    scale,
-    document.backgroundLightness,
-    document.settings.colorOutput
-  ).linear;
 }
 
 // src/math/cvd.ts
@@ -4027,9 +3696,9 @@ function searchLightness(start, options, step, required) {
   );
   const table = /* @__PURE__ */ new Map();
   const pairMin = (i, a, j, b2) => {
-    const key = `${i}.${a}.${j}.${b2}`;
-    let value = table.get(key);
-    if (value === void 0) table.set(key, value = minDeltaE(options_[i][a].labs, options_[j][b2].labs));
+    const key2 = `${i}.${a}.${j}.${b2}`;
+    let value = table.get(key2);
+    if (value === void 0) table.set(key2, value = minDeltaE(options_[i][a].labs, options_[j][b2].labs));
     return value;
   };
   let best;
@@ -4094,14 +3763,28 @@ function separateFeedback(start, options) {
 }
 
 // src/theme/roles.ts
-var ROLE_KINDS = ["text", "icon", "border", "accent", "feedback", "tint", "on"];
+var ROLE_KINDS = ["text", "icon", "border", "divider", "accent", "feedback", "tint", "on"];
 var ROLE_TIERS = ["subtle", "strong", "strongest"];
 var ROLE_STATES = ["hover", "active", "selected", "focus"];
 var FEEDBACK_NAMES = ["error", "success", "warning", "info"];
 var ROLE_FLOORS = {
-  wcag2: { text: 4.5, icon: 3, border: 3, accent: 3, feedback: 4.5, tint: 1, on: 4.5 },
-  apca: { text: 60, icon: 45, border: 45, accent: 45, feedback: 60, tint: 0, on: 60 }
+  wcag2: { text: 4.5, icon: 3, border: 3, divider: 1, accent: 3, feedback: 4.5, tint: 1, on: 4.5 },
+  apca: { text: 60, icon: 45, border: 45, divider: 0, accent: 45, feedback: 60, tint: 0, on: 60 }
 };
+var LOW_CONTRAST_FLOORS = {
+  wcag2: { text: 3, icon: 1.5, border: 1.5, divider: 1, accent: 1.5, feedback: 3, tint: 1, on: 3 },
+  apca: { text: 45, icon: 30, border: 30, divider: 0, accent: 30, feedback: 45, tint: 0, on: 45 }
+};
+var HIGH_FEEDBACK_MINIMUM = { wcag2: 7, apca: 75 };
+function modeMinimum(kind, floor, formula, adjust, lowContrast = false) {
+  if (!lowContrast && kind === "feedback") return Math.max(floor, Math.min(adjust(floor), HIGH_FEEDBACK_MINIMUM[formula]));
+  if (!lowContrast) return Math.max(floor, adjust(floor));
+  const low = (LOW_CONTRAST_FLOORS[formula] ?? LOW_CONTRAST_FLOORS.wcag2)[kind] ?? 0;
+  return Math.max(Math.min(floor, low), adjust(floor));
+}
+var DIVIDER_CONTRAST = { wcag2: 1.6, apca: 15 };
+var TIER_SPREAD = { wcag2: (c) => c * 1.4, apca: (c) => c + 10 };
+var TIER_WORDS = ["strongest", "primary", "strong", "secondary", "", "subtle", "muted", "tertiary", "placeholder"];
 var TIER_CONTRAST = {
   wcag2: { subtle: 4.5, strong: 7.5, strongest: 12 },
   apca: { subtle: 60, strong: 75, strongest: 90 }
@@ -4112,16 +3795,44 @@ function inferKind(name) {
   if (/(^|-)on-/.test(lower)) return "on";
   if (/^text(-|$)/.test(lower)) return "text";
   if (/^icon(-|$)/.test(lower)) return "icon";
-  if (/(border|outline|divider|focus-ring)/.test(lower)) return "border";
+  if (/(divider|separator)/.test(lower) || /^border(-(subtle|muted|faint|weak|default|decorative))?$/.test(lower)) return "divider";
+  if (/(border|outline|focus-ring)/.test(lower)) return "border";
   if (/(background|tint|-bg$)/.test(lower)) return "tint";
   if (FEEDBACK_NAMES.includes(lower)) return "feedback";
   return "accent";
 }
 function inferTier(name) {
-  if (name === "text" || name.endsWith("-strongest")) return "strongest";
-  if (name.endsWith("-strong")) return "strong";
-  if (name.endsWith("-subtle")) return "subtle";
+  if (name === "text" || /-(strongest|primary)$/.test(name)) return "strongest";
+  if (/-(strong|secondary)$/.test(name)) return "strong";
+  if (/-(subtle|muted|tertiary|placeholder)$/.test(name)) return "subtle";
   return void 0;
+}
+function roleFloor(name, kind, formula, min = 0) {
+  const link = /(^|-)link(-|$)/i.test(name) && kind !== "on" && kind !== "tint";
+  const floors = ROLE_FLOORS[formula] ?? ROLE_FLOORS.wcag2;
+  return Math.max(floors[kind] ?? 0, link ? floors.text : 0, min);
+}
+var tierRank = (name) => {
+  const word = /-([a-z]+)$/.exec(name)?.[1] ?? "";
+  const rank = TIER_WORDS.indexOf(word);
+  return rank === -1 ? TIER_WORDS.indexOf("") : rank;
+};
+function spreadTiers(roles, specs, formula) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const role of Object.values(roles)) {
+    if (role.kind !== "text" || role.ref || role.contrast === void 0 || specs[role.name]?.contrast !== void 0) continue;
+    const key2 = `${role.scale}|${role.contrast}`;
+    groups.set(key2, [...groups.get(key2) ?? [], role]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b2) => tierRank(b2.name) - tierRank(a.name) || b2.name.localeCompare(a.name));
+    let contrast2 = group[0].contrast;
+    for (const role of group.slice(1)) {
+      contrast2 = (TIER_SPREAD[formula] ?? TIER_SPREAD.wcag2)(contrast2);
+      role.contrast = Number(contrast2.toFixed(2));
+    }
+  }
 }
 function pairOf(name) {
   const match = /(?:^|-)on-(.+)$/.exec(name);
@@ -4140,10 +3851,10 @@ function normalizeRoleSpec(problems, name, spec, formula, scaleNames, defaultSca
   }
   if (spec.tier !== void 0 && !ROLE_TIERS.includes(spec.tier))
     problems.push(`roles.${name}.tier must be one of ${ROLE_TIERS.join(", ")}.`);
-  for (const key of ["contrast", "min"]) {
-    const value = spec[key];
+  for (const key2 of ["contrast", "min"]) {
+    const value = spec[key2];
     if (value !== void 0 && (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max))
-      problems.push(`roles.${name}.${key} must be a contrast from 0 to ${max} for ${formula}.`);
+      problems.push(`roles.${name}.${key2} must be a contrast from 0 to ${max} for ${formula}.`);
   }
   if (spec.states !== void 0) {
     if (!Array.isArray(spec.states) || spec.states.some((s) => !ROLE_STATES.includes(s)))
@@ -4156,11 +3867,12 @@ function normalizeRoleSpec(problems, name, spec, formula, scaleNames, defaultSca
       problems.push(`roles.${name}.color "${spec.color}" must be the name of one of your colors.`);
     else if (!scale && scaleNames.size > 0) problems.push(`roles.${name} needs a color, for example { "color": "brand" }.`);
   }
-  const floor = Math.max(ROLE_FLOORS[formula][kind], spec.min ?? 0);
+  const floor = roleFloor(name, kind, formula, spec.min ?? 0);
   const tier = kind === "text" ? spec.tier ?? inferTier(name) ?? "subtle" : spec.tier;
   let contrast2 = spec.contrast;
   if (contrast2 === void 0 && tier) contrast2 = TIER_CONTRAST[formula][tier];
   if (contrast2 === void 0 && kind === "tint") contrast2 = TINT_CONTRAST[formula];
+  if (contrast2 === void 0 && kind === "divider") contrast2 = DIVIDER_CONTRAST[formula];
   if (contrast2 === void 0 && kind !== "accent" && kind !== "on") contrast2 = floor;
   const pair = kind === "on" ? pairOf(name) : void 0;
   if (kind === "on" && !pair) problems.push(`roles.${name} is an on-color, so its name needs to say what it sits on, like "text-on-accent".`);
@@ -4170,6 +3882,7 @@ function normalizeRoleSpec(problems, name, spec, formula, scaleNames, defaultSca
     ...kind !== "on" && scale && { scale },
     ...contrast2 !== void 0 && { contrast: Math.max(contrast2, kind === "tint" ? 0 : floor) },
     floor,
+    ...spec.contrast !== void 0 && { pinned: true },
     ...tier && { tier },
     ...pair && { pair }
   };
@@ -4187,6 +3900,458 @@ function expandStates(roles, specs) {
     });
   }
   return result;
+}
+
+// src/math/contrast.ts
+function linearSrgb(color) {
+  const coords = new Color(color).to("srgb-linear").coords.map((value) => Number(value) || 0);
+  return [coords[0], coords[1], coords[2]];
+}
+var alphaOf = (color) => Math.min(1, Math.max(0, Number(color.alpha ?? 1)));
+function flatten(color, under = "#ffffff") {
+  const top = new Color(color);
+  const alpha = alphaOf(top);
+  if (alpha >= 1) return color;
+  const bottom = new Color(flatten(under)).to("srgb").coords;
+  const mixed = top.to("srgb").coords.map((c, i) => alpha * Math.min(1, Math.max(0, Number(c) || 0)) + (1 - alpha) * (Number(bottom[i]) || 0));
+  return new Color("srgb", mixed).toString({ format: "hex" });
+}
+function wcagContrast(first, second) {
+  return contrastRatio(luminance(linearSrgb(first)), luminance(linearSrgb(second)));
+}
+function contrast(foreground, background, formula = "wcag2", under = "#ffffff") {
+  background = flatten(background, under);
+  foreground = flatten(foreground, background);
+  return formula === "apca" ? Math.abs(apcaContrast(foreground, background)) : wcagContrast(foreground, background);
+}
+
+// src/math/outputContrast.ts
+var parsedOutputs = /* @__PURE__ */ new Map();
+var parsedCharacters = 0;
+function parsedOutput(css, gamut) {
+  const key2 = `${gamut}\0${css}`;
+  const cached = parsedOutputs.get(key2);
+  if (cached) return cached;
+  const entry = { color: new Color(css) };
+  if (key2.length > 512) return entry;
+  while (parsedOutputs.size >= 4096 || parsedCharacters + key2.length > 262144) {
+    const oldest = parsedOutputs.keys().next().value;
+    if (oldest === void 0) break;
+    parsedOutputs.delete(oldest);
+    parsedCharacters -= oldest.length;
+  }
+  parsedOutputs.set(key2, entry);
+  parsedCharacters += key2.length;
+  return entry;
+}
+function parsedOutputLinear(css, gamut) {
+  const entry = parsedOutput(css, gamut);
+  if (entry.linear) return [...entry.linear];
+  const parsed = entry.color;
+  if (parsed.space.id === "oklch" && Number(parsed.coords[1]) === 0) {
+    const neutral = Number(parsed.coords[0]) ** 3;
+    entry.linear = [neutral, neutral, neutral];
+    return [neutral, neutral, neutral];
+  }
+  const color = parsed.to(`${colorJsSpace(gamut)}-linear`);
+  const values = color.coords.map(Number);
+  if (values.length !== 3 || !values.every(Number.isFinite))
+    throw new Error(`Cannot measure output color ${css}.`);
+  entry.linear = [values[0], values[1], values[2]];
+  return [...entry.linear];
+}
+function renderedOutputLinear(css, backgroundCss, gamut) {
+  const foregroundEntry = parsedOutput(css, gamut), backgroundEntry = parsedOutput(backgroundCss, gamut);
+  const foreground = foregroundEntry.color, background = backgroundEntry.color;
+  if (Number(background.alpha) !== 1)
+    throw new Error("A contrast background must be opaque.");
+  const alpha = Number(foreground.alpha);
+  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1)
+    throw new Error("A contrast foreground has invalid opacity.");
+  const encodedChannels = (entry) => {
+    if (entry.encoded) return entry.encoded;
+    const color = entry.color;
+    if (color.space.id === "oklch" && Number(color.coords[1]) === 0) {
+      const neutral = toGamma(Number(color.coords[0]) ** 3, gamut);
+      entry.encoded = [neutral, neutral, neutral];
+    } else {
+      entry.encoded = color.to(colorJsSpace(gamut)).coords.map(Number);
+    }
+    return entry.encoded;
+  };
+  const fg = encodedChannels(foregroundEntry), bg = encodedChannels(backgroundEntry);
+  const encoded = fg.map(
+    (channel, index) => channel * alpha + bg[index] * (1 - alpha)
+  );
+  if (!encoded.every(Number.isFinite))
+    throw new Error("Cannot measure the composited output color.");
+  return [
+    toLinear(encoded[0], gamut),
+    toLinear(encoded[1], gamut),
+    toLinear(encoded[2], gamut)
+  ];
+}
+function measureOutputContrast(css, backgroundCss, gamut) {
+  return contrastRatio(
+    luminance(renderedOutputLinear(css, backgroundCss, gamut), gamut),
+    luminance(parsedOutputLinear(backgroundCss, gamut), gamut)
+  );
+}
+function validateTarget(target) {
+  if (!Number.isFinite(target) || target < 1 || target > 21)
+    throw new Error("Choose a finite contrast target from 1:1 to 21:1.");
+}
+function enforceOutputContrast(candidate, backgroundCss, target, settings, isDark2, _source) {
+  void _source;
+  validateTarget(target);
+  const gamut = outputGamut(settings);
+  const evaluations = /* @__PURE__ */ new Map();
+  const evaluate = (linear) => {
+    const css = serializeLinearOutputColor(linear, settings);
+    const previous = evaluations.get(css);
+    if (previous) return previous;
+    const result = {
+      css,
+      linear: parsedOutputLinear(css, gamut),
+      measuredContrast: measureOutputContrast(css, backgroundCss, gamut)
+    };
+    evaluations.set(css, result);
+    return result;
+  };
+  const initial = evaluate(candidate);
+  if (initial.measuredContrast >= target) return initial;
+  const endpoint = isDark2 ? [0, 0, 0] : [1, 1, 1];
+  let best = evaluate(endpoint);
+  if (best.measuredContrast < target) return best;
+  let low = 0, high = 1;
+  for (let iteration = 0; iteration < 46; iteration += 1) {
+    const fraction = (low + high) / 2;
+    const result = evaluate(
+      mapLinearRgb(
+        candidate,
+        (channel, index) => channel + fraction * (endpoint[index] - channel)
+      )
+    );
+    if (result.measuredContrast >= target) {
+      high = fraction;
+      best = result;
+    } else low = fraction;
+  }
+  return best;
+}
+
+// src/scales/apcaGeneration.ts
+function encodeSrgb(channel) {
+  const t = RGB_TRANSFER.srgb;
+  const magnitude = Math.abs(channel);
+  const encoded = magnitude <= t.linearThreshold ? magnitude * t.slope : t.factor * magnitude ** t.exponent - t.offset;
+  return Math.sign(channel) * encoded;
+}
+function apcaLuminanceOfLinear(linear, gamut) {
+  return apcaLuminance(convertLinearGamut(linear, gamut, "srgb").map(encodeSrgb));
+}
+function apcaPrefersDark(background, gamut) {
+  const bgY = apcaLuminanceOfLinear(background, gamut);
+  return Math.abs(apcaFromLuminance(0, bgY)) >= Math.abs(apcaFromLuminance(1, bgY));
+}
+function generateApcaColor(scaleData, background, backgroundCss, target, settings, isDark2) {
+  const gamut = outputGamut(settings);
+  const bgY = apcaLuminanceOfLinear(background, gamut);
+  const bgLum = luminance(background, gamut);
+  const at = (fraction2) => {
+    const lum = bgLum + fraction2 * ((isDark2 ? 0 : 1) - bgLum);
+    return readAnchors(scaleData.anchors, lum);
+  };
+  const fast = (linear) => Math.abs(apcaFromLuminance(apcaLuminanceOfLinear(linear, gamut), bgY));
+  const measure = (linear) => {
+    const css = serializeLinearOutputColor(linear, settings);
+    return { css, linear: parsedOutputLinear(css, gamut), measuredContrast: Math.abs(apcaContrast(css, backgroundCss)) };
+  };
+  let low = 0;
+  let high = 1;
+  if (fast(at(1)) < target) {
+    const endpoint = isDark2 ? [0, 0, 0] : [1, 1, 1];
+    return { ...measure(endpoint), isDark: isDark2 };
+  }
+  for (let i = 0; i < 40; i += 1) {
+    const middle = (low + high) / 2;
+    if (fast(at(middle)) >= target) high = middle;
+    else low = middle;
+  }
+  let fraction = high;
+  let result = measure(at(fraction));
+  for (let i = 0; i < 60 && result.measuredContrast < target && fraction < 1; i += 1) {
+    fraction = Math.min(1, fraction + 2e-3);
+    result = measure(at(fraction));
+  }
+  if (result.measuredContrast < target) {
+    const endpoint = isDark2 ? [0, 0, 0] : [1, 1, 1];
+    const towardEnd = mapLinearRgb(result.linear, (c, i) => c + 0.5 * (endpoint[i] - c));
+    const fallback = measure(towardEnd);
+    if (fallback.measuredContrast >= target) result = fallback;
+  }
+  return { ...result, isDark: isDark2 };
+}
+
+// src/theme/spacing.ts
+var DEFAULT_STEP = 0.05;
+var MIN_STEP = 0.035;
+var MAX_STEP = 0.07;
+var AT_FLOOR = 5e-4;
+function lightnessScale(background, gamut, formula, dark) {
+  const bgY = luminance(background, gamut);
+  const backgroundL = Math.cbrt(Math.max(0, bgY));
+  const bgApca = formula === "apca" ? apcaLuminanceOfLinear(background, gamut) : 0;
+  const maxDistance = dark ? backgroundL : 1 - backgroundL;
+  const contrastAt = (distance3) => {
+    const l = Math.min(1, Math.max(0, backgroundL + (dark ? -1 : 1) * Math.min(distance3, maxDistance)));
+    const y = l ** 3;
+    return formula === "apca" ? Math.abs(apcaFromLuminance(apcaLuminanceOfLinear([y, y, y], "srgb"), bgApca)) : contrastRatio(y, bgY);
+  };
+  const distanceFor = (target) => {
+    if (contrastAt(maxDistance) <= target) return maxDistance;
+    let low = 0;
+    let high = maxDistance;
+    for (let i = 0; i < 40; i++) {
+      const mid = (low + high) / 2;
+      if (contrastAt(mid) < target) low = mid;
+      else high = mid;
+    }
+    return high;
+  };
+  return { backgroundL, dark, maxDistance, contrastAt, distanceFor };
+}
+function snapWith(items, step, maxDistance) {
+  const sorted = [...items].sort((a, b2) => a.distance - b2.distance);
+  const distances = {};
+  let cost = 0;
+  let previous;
+  for (const item of sorted) {
+    const distinct = !previous || item.distance > previous.distance + 1e-6;
+    if (previous && !distinct && item.floor <= previous.at + 1e-9) {
+      distances[item.id] = previous.at;
+      cost += Math.abs(previous.at - item.distance);
+      continue;
+    }
+    if (item.distance <= item.floor + AT_FLOOR && (!previous || distinct && item.floor > previous.k * step + 1e-6)) {
+      const distance4 = Math.min(item.floor, maxDistance);
+      distances[item.id] = distance4;
+      cost += Math.abs(distance4 - item.distance);
+      previous = { k: distance4 / step, distance: item.distance, at: distance4 };
+      continue;
+    }
+    let k = Math.max(1, Math.round(item.distance / step), Math.ceil(item.floor / step - 1e-9));
+    if (previous) k = Math.max(k, distinct ? Math.floor(previous.k + 1e-9) + 1 : previous.k);
+    const distance3 = Math.min(k * step, maxDistance);
+    distances[item.id] = distance3;
+    cost += Math.abs(distance3 - item.distance);
+    previous = { k, distance: item.distance, at: distance3 };
+  }
+  return { cost, distances };
+}
+function snapToSteps(items, maxDistance, fixedStep) {
+  const steps = [];
+  if (fixedStep !== void 0) steps.push(fixedStep);
+  else for (let s = MIN_STEP; s <= MAX_STEP + 1e-9; s += 25e-4) steps.push(Number(s.toFixed(4)));
+  let best = { step: steps[0], ...snapWith(items, steps[0], maxDistance) };
+  for (const step of steps.slice(1)) {
+    const result = snapWith(items, step, maxDistance);
+    if (result.cost <= best.cost + 1e-9) best = { step, ...result };
+  }
+  return { step: best.step, distances: best.distances };
+}
+
+// src/theme/needs.ts
+var NEED_USES = ["body-text", "large-text", "icon", "control-outline", "focus-indicator", "divider", "solid-fill", "subtle-background"];
+var NEED_ALIASES = { heading: "large-text", headings: "large-text", border: "control-outline", focus: "focus-indicator", fill: "solid-fill", background: "subtle-background", text: "body-text" };
+var LABELS = {
+  "body-text": "body text",
+  "large-text": "large text and headings",
+  icon: "icons",
+  "control-outline": "control outlines",
+  "focus-indicator": "focus indicators",
+  divider: "decorative borders and dividers",
+  "solid-fill": "solid fills",
+  "subtle-background": "subtle backgrounds"
+};
+function defaultNeeds(neutral, accent, status, formula) {
+  const needs = {};
+  if (neutral) needs[neutral] = ["body-text", ROLE_FLOORS[formula].text, "control-outline", "divider"];
+  if (accent) needs[accent] = [{ use: "solid-fill", states: ["hover", "active"] }];
+  for (const scale of status) needs[scale] = [...needs[scale] ?? [], "body-text", "subtle-background"];
+  return needs;
+}
+function kindFor(use, contrast2, formula, status) {
+  const floors = ROLE_FLOORS[formula];
+  if (!use) return contrast2 >= floors.text ? status ? "feedback" : "text" : contrast2 >= floors.icon ? "icon" : "divider";
+  if (use === "body-text") return status ? "feedback" : "text";
+  if (use === "large-text" || use === "icon") return status && use === "icon" ? "feedback" : "icon";
+  if (use === "control-outline" || use === "focus-indicator") return "border";
+  if (use === "divider") return "divider";
+  if (use === "solid-fill") return "accent";
+  return "tint";
+}
+function normalizeNeeds(problems, needs, formula, scaleNames, statusScales) {
+  const roles = {};
+  const specs = {};
+  const meta = {};
+  if (!needs || typeof needs !== "object" || Array.isArray(needs)) {
+    problems.push(`needs must be an object like { "gray": ["body-text", "divider"], "blue": ["solid-fill"] }.`);
+    return { roles, specs, meta };
+  }
+  const max = formula === "apca" ? 108 : 21;
+  const uses = NEED_USES.join(", ");
+  for (const [color, list2] of Object.entries(needs)) {
+    if (!scaleNames.has(color)) {
+      problems.push(`needs.${color} must be the name of one of your colors. Your colors are: ${[...scaleNames].join(", ") || "none"}.`);
+      continue;
+    }
+    if (!Array.isArray(list2) || list2.length === 0) {
+      problems.push(`needs.${color} must be a list like ["body-text", "divider"] or [4.5, 3].`);
+      continue;
+    }
+    list2.forEach((item, index) => {
+      const path2 = `needs.${color}[${index}]`;
+      const raw = typeof item === "object" && item !== null && !Array.isArray(item) ? item : { [typeof item === "number" ? "contrast" : "use"]: item };
+      const extra = Object.keys(raw).filter((k) => !["use", "contrast", "states"].includes(k));
+      if (extra.length > 0) problems.push(`${path2} has unknown setting${extra.length === 1 ? "" : "s"} ${extra.join(", ")}. Use "use", "contrast", or "states".`);
+      const use = typeof raw.use === "string" ? NEED_ALIASES[raw.use] ?? raw.use : void 0;
+      if (raw.use !== void 0 && !NEED_USES.includes(use)) return void problems.push(`${path2} "${String(raw.use)}" isn't a known use. Use one of: ${uses}, or a contrast number.`);
+      const contrast2 = raw.contrast;
+      if (contrast2 !== void 0 && (typeof contrast2 !== "number" || !Number.isFinite(contrast2) || contrast2 < 1 || contrast2 > max))
+        return void problems.push(`${path2} contrast must be a number from 1 to ${max} for ${formula}.`);
+      if (use === void 0 && contrast2 === void 0) return void problems.push(`${path2} needs a "use" (${uses}) or a "contrast".`);
+      const states = raw.states;
+      if (states !== void 0 && (!Array.isArray(states) || states.some((s) => !ROLE_STATES.includes(s))))
+        return void problems.push(`${path2}.states must be a list using ${ROLE_STATES.join(", ")}.`);
+      const kind = kindFor(use, contrast2, formula, statusScales.has(color));
+      if (states?.length && kind === "tint") return void problems.push(`${path2} is a subtle background and can't have states.`);
+      const label = [use && LABELS[use], contrast2 !== void 0 && `at least ${formula === "apca" ? `Lc ${contrast2}` : `${contrast2}:1`}`].filter(Boolean).join(", ");
+      let name = `${color}:${label}`;
+      for (let n2 = 2; roles[name]; n2 += 1) name = `${color}:${label} (${n2})`;
+      const spec = { kind, color, ...contrast2 !== void 0 && { contrast: contrast2, ...kind !== "tint" && { min: contrast2 } }, ...use === "body-text" && kind === "text" && contrast2 === void 0 && { tier: "strong" }, ...states && { states } };
+      const role = normalizeRoleSpec(problems, name, spec, formula, scaleNames, () => color);
+      if (!role) return;
+      roles[name] = role;
+      specs[name] = spec;
+      meta[name] = { color, label, minimum: Math.max(contrast2 ?? 0, use ? minimumFor(use, formula).minimum : 0) };
+      if (use === "solid-fill") {
+        const on = `${name}:text`;
+        roles[on] = { name: on, kind: "on", floor: ROLE_FLOORS[formula].on, pair: name };
+        meta[on] = { color, label: `text on ${label}`, on: name, minimum: ROLE_FLOORS[formula].on };
+      }
+    });
+  }
+  return { roles, specs, meta };
+}
+var toneOf = (css) => Math.cbrt(Math.max(0, Number(new Color(css).to("xyz-d65").coords[1]) || 0));
+function safeFor(contrast2, formula) {
+  const floors = ROLE_FLOORS[formula];
+  if (contrast2 + 1e-6 >= floors.text) return ["body text", "large text", "icons", "control outlines", "focus indicators"];
+  if (contrast2 + 1e-6 >= floors.icon) return ["large text", "icons", "control outlines", "focus indicators"];
+  return ["decorative borders, dividers, and backgrounds only (not text or meaningful icons)"];
+}
+function placeNeeds(modes, defaultMode, meta, roleBase, formula, moved = []) {
+  const base = modes[defaultMode];
+  const amount = (n2) => formula === "apca" ? `Lc ${Number(n2.toFixed(2))}` : `${Number(n2.toFixed(2))}:1`;
+  const step = base.spacing ?? DEFAULT_STEP;
+  const bgTone = toneOf(base.background.css);
+  const metaOf = (name) => meta[name] ?? meta[roleBase(name) ?? ""];
+  const names = Object.keys(base.roles).filter((name) => metaOf(name));
+  const position = /* @__PURE__ */ new Map();
+  const groups = /* @__PURE__ */ new Map();
+  for (const name of names.filter((n2) => !metaOf(n2).on)) {
+    const value = base.roles[name];
+    const grid2 = Math.max(10, Math.round(Math.abs(toneOf(value.css) - bgTone) / step * 10) * 10);
+    const key2 = `${metaOf(name).color}-${grid2}`;
+    position.set(name, String(grid2));
+    groups.set(key2, [...groups.get(key2) ?? [], name]);
+  }
+  for (const name of names.filter((n2) => metaOf(n2).on)) {
+    const fill = base.roles[name].against ?? metaOf(name).on;
+    const key2 = `${metaOf(name).color}-on-${position.get(fill)}`;
+    position.set(name, `on-${position.get(fill)}`);
+    groups.set(key2, [...groups.get(key2) ?? [], name]);
+  }
+  const rename = /* @__PURE__ */ new Map();
+  const docs = {};
+  for (const [key2, members] of groups) {
+    const { color } = metaOf(members[0]);
+    const pos = position.get(members[0]);
+    const labels = [...new Set(members.map((m) => m === roleBase(m) || !roleBase(m) ? metaOf(m).label : `${metaOf(m).label}, ${m.slice(roleBase(m).length + 1)}`))];
+    members.forEach((m) => rename.set(m, `${key2} (${labels.join("; ")})`));
+    let lowest = Infinity;
+    let weakest = defaultMode;
+    let reduced = false;
+    const top = members.map((m) => base.roles[m]).filter(Boolean).sort((a, b2) => b2.contrast - a.contrast)[0];
+    const move = moved.find((a) => members.includes(a.role));
+    const minimum = Math.max(0, ...members.map((m) => metaOf(m).minimum ?? 0));
+    for (const mode of Object.values(modes)) {
+      const strongest = members.map((m) => mode.roles[m]).filter(Boolean).sort((a, b2) => b2.contrast - a.contrast)[0];
+      if (!strongest) continue;
+      const value = { ...strongest };
+      for (const k of ["ref", "scale", "minimum", "against"]) delete value[k];
+      (mode.scales[color] ??= {})[pos] = value;
+      const seen = typeof __CHROMAGENTIC_RUNTIME__ === "undefined" && !pos.startsWith("on-") && !new Color(value.css).inGamut("srgb") ? Math.floor(contrast(value.hex, mode.background.hex, formula) * 100) / 100 : Infinity;
+      const isLow = (mode.settings?.contrastMultiplier ?? 1) < 1;
+      if (isLow) reduced ||= value.contrast < minimum;
+      else if (Math.min(value.contrast, seen) < lowest) [lowest, weakest] = [Math.min(value.contrast, seen), mode.name];
+      for (const m of members) delete mode.roles[m];
+    }
+    docs[key2] = { color, position: pos, for: labels, contrast: lowest, safeFor: [] };
+    if (typeof __CHROMAGENTIC_RUNTIME__ !== "undefined") continue;
+    const pairs = members.flatMap((m) => {
+      if (metaOf(m).on) return [`${color}-${pos.slice(3)}`];
+      return names.filter((n2) => metaOf(n2).on && (base.roles[n2]?.against ?? metaOf(n2).on) === m).map(() => `${color}-on-${pos}`);
+    });
+    const why = [
+      pos.startsWith("on-") ? `The most readable text on ${color}-${pos.slice(3)}.` : move ? `Aimed at ${amount(move.requested)} in ${defaultMode}; even spacing moved it to ${amount(move.used)}.` : top && `Aimed at ${amount(top.target)} in ${defaultMode}.`,
+      members.length > 1 && `Shared by ${labels.length > 1 ? labels.join(" and ") : `${members.length} needs`}, so it uses the strongest.`,
+      minimum > 0 && `Never below ${amount(minimum)}${reduced ? " outside low-contrast modes, which users choose for themselves" : " in any mode"}.`,
+      weakest !== defaultMode && `Lowest in ${weakest}.`
+    ].filter(Boolean);
+    Object.assign(docs[key2], {
+      safeFor: pos.startsWith("on-") ? [`text and icons on ${color}-${pos.slice(3)}`] : safeFor(lowest, formula),
+      ...pairs.length > 0 && { pairsWith: [...new Set(pairs)] },
+      why: why.join(" ")
+    });
+  }
+  const chromatic = Object.entries(docs).filter(([, d2]) => !d2.position.startsWith("on-") && base.scales[d2.color][d2.position].oklch[1] >= 0.03);
+  for (const [key2, doc] of typeof __CHROMAGENTIC_RUNTIME__ === "undefined" ? chromatic : []) {
+    const near = chromatic.filter(([k, d2]) => k !== key2 && d2.color !== doc.color && Math.abs(Number(d2.position) - Number(doc.position)) <= 200);
+    for (const [other, d2] of near) {
+      const report3 = checkCvd({ a: base.scales[doc.color][doc.position].css, b: base.scales[d2.color][d2.position].css }, MIN_FEEDBACK_DELTA_E);
+      const list2 = report3.pass ? doc.distinctFrom ??= [] : doc.notDistinctFrom ??= [];
+      list2.push(other);
+    }
+  }
+  return { step, colors: docs, rename };
+}
+function renameInText(text, rename) {
+  let result = text;
+  for (const [from, to2] of [...rename].sort(([a], [b2]) => b2.length - a.length)) result = result.split(from).join(to2);
+  return result;
+}
+function describeColor(name, doc, formula, ref = (c) => c) {
+  const value = Number(doc.contrast.toFixed(2));
+  const amount = formula === "apca" ? `Lc ${value}` : `${value}:1`;
+  const fill = doc.position.startsWith("on-") && doc.pairsWith ? ref(doc.pairsWith[0]) : void 0;
+  const parts = [
+    `${name}: made for ${doc.for.join(", ")}.`,
+    `${amount} against ${fill ?? "the background"} (lowest across modes).`,
+    `Safe for ${doc.safeFor.join(", ")}.`
+  ];
+  if (doc.pairsWith && !fill) parts.push(`Put ${doc.pairsWith.map(ref).join(" or ")} on it.`);
+  if (doc.distinctFrom?.length) parts.push(`Color-blind safe next to ${doc.distinctFrom.map(ref).join(", ")}.`);
+  if (doc.notDistinctFrom?.length) parts.push(`May look like ${doc.notDistinctFrom.map(ref).join(", ")} to color-blind people; add an icon or label.`);
+  return parts.join(" ");
+}
+function minimumFor(word, formula) {
+  const use = NEED_USES.includes(word) ? word : NEED_ALIASES[word];
+  if (!use) return void 0;
+  const floors = ROLE_FLOORS[formula];
+  const minimum = use === "body-text" ? floors.text : use === "divider" || use === "subtle-background" ? 0 : floors.icon;
+  return { use, label: LABELS[use], minimum };
 }
 
 // src/theme/config.ts
@@ -4219,18 +4384,21 @@ var DEFAULT_WCAG_STEPS = [
 ];
 var DEFAULT_APCA_STEPS = [3, 7.5, 15, 27, 39, 51, 60, 67, 73, 82, 88, 93, 98, 102, 104, 105.5];
 var DEFAULT_POLARITY = 0.1;
+var DEFAULT_BLEND = { colorScaleType: "dynamic-blend", backgroundBlend: 0.23, colorSourceCurveOffset: -1 };
 var DEFAULT_SURFACES = {
   raised: { contrast: 1.1, reference: "parent" },
-  floating: { contrast: 1.6, reference: "base" }
+  floating: { contrast: 1.15, reference: "parent" }
 };
-var DEFAULT_MODES = {
+var sixModes = (high, low) => ({
   light: { backgroundLightness: 1 },
   dark: { backgroundLightness: 0.15 },
-  "light-high-contrast": { backgroundLightness: 1, contrastMultiplier: 1.5 },
-  "dark-high-contrast": { backgroundLightness: 0.15, contrastMultiplier: 1.5 },
-  "light-low-contrast": { backgroundLightness: 1, contrastMultiplier: 0.8 },
-  "dark-low-contrast": { backgroundLightness: 0.15, contrastMultiplier: 0.8 }
-};
+  "light-high-contrast": { backgroundLightness: 1, contrastMultiplier: high },
+  "dark-high-contrast": { backgroundLightness: 0.15, contrastMultiplier: high },
+  "light-low-contrast": { backgroundLightness: 1, contrastMultiplier: low },
+  "dark-low-contrast": { backgroundLightness: 0.15, contrastMultiplier: low }
+});
+var DEFAULT_MODES = sixModes(2.5, 0.6);
+var DEFAULT_APCA_MODES = sixModes(1.5, 0.6);
 var DEFAULT_STATUS = {
   success: "green",
   warning: "orange",
@@ -4250,7 +4418,7 @@ var MEDIA = /^[a-z0-9\s():,.-]+$/i;
 var GAMUTS = ["srgb", "display-p3", "rec2020"];
 var FORMATS = ["oklch", "rgb", "hex", "hsl"];
 var CONFIG_KEYS = {
-  top: ["$schema", "colors", "background", "steps", "surfaces", "roles", "spacing", "status", "modes", "defaultMode", "formula", "polarityCompensation", "interpolation", "output"],
+  top: ["$schema", "colors", "background", "steps", "surfaces", "roles", "needs", "spacing", "status", "modes", "defaultMode", "formula", "polarityCompensation", "colorScaleType", "backgroundBlend", "colorSourceCurveOffset", "interpolation", "output"],
   color: ["keys", "interpolation"],
   background: ["color", "lightness"],
   step: ["contrast", "opposite"],
@@ -4277,23 +4445,23 @@ function editDistance(a, b2) {
   }
   return row[b2.length];
 }
-function checkKeys(problems, path, value, allowed, hintHome = true) {
+function checkKeys(problems, path2, value, allowed, hintHome = true) {
   if (!isObject(value)) return;
-  for (const key of Object.keys(value)) {
-    if (allowed.includes(key)) continue;
-    const close = allowed.find((name) => name.toLowerCase() === key.toLowerCase() || editDistance(name.toLowerCase(), key.toLowerCase()) <= 2);
-    const where = path ? ` in ${path}` : "";
-    const home = !hintHome ? void 0 : Object.entries(KEY_HOMES).find(([section]) => CONFIG_KEYS[section].includes(key))?.[1];
+  for (const key2 of Object.keys(value)) {
+    if (allowed.includes(key2)) continue;
+    const close = allowed.find((name) => name.toLowerCase() === key2.toLowerCase() || editDistance(name.toLowerCase(), key2.toLowerCase()) <= 2);
+    const where = path2 ? ` in ${path2}` : "";
+    const home = !hintHome ? void 0 : Object.entries(KEY_HOMES).find(([section]) => CONFIG_KEYS[section].includes(key2))?.[1];
     problems.push(
-      close ? `Unknown setting "${key}"${where}. Did you mean "${close}"?` : home ? `Unknown setting "${key}"${where}. It belongs in ${home}.` : `Unknown setting "${key}"${where}. Allowed: ${allowed.join(", ")}.`
+      close ? `Unknown setting "${key2}"${where}. Did you mean "${close}"?` : home ? `Unknown setting "${key2}"${where}. It belongs in ${home}.` : `Unknown setting "${key2}"${where}. Allowed: ${allowed.join(", ")}.`
     );
   }
 }
 function checkAllKeys(problems, config) {
-  const each = (section, path, allowed) => {
+  const each = (section, path2, allowed) => {
     if (!isObject(section)) return;
     for (const [name, value] of Object.entries(section))
-      checkKeys(problems, `${path}.${name}`, value, typeof allowed === "function" ? allowed(value) : allowed, path !== "roles");
+      checkKeys(problems, `${path2}.${name}`, value, typeof allowed === "function" ? allowed(value) : allowed, path2 !== "roles");
   };
   checkKeys(problems, "", config, CONFIG_KEYS.top);
   each(config.colors, "colors", CONFIG_KEYS.color);
@@ -4492,7 +4660,7 @@ function normalizeSurfaces(problems, config, scales) {
   return surfaces;
 }
 function normalizeModes(problems, config) {
-  const modeInput = config.modes ?? DEFAULT_MODES;
+  const modeInput = config.modes ?? (config.formula === "apca" ? DEFAULT_APCA_MODES : DEFAULT_MODES);
   const modes = [];
   if (typeof modeInput !== "object" || Object.keys(modeInput).length === 0) problems.push("modes needs at least one mode.");
   const defaultMode = config.defaultMode ?? Object.keys(modeInput)[0];
@@ -4520,7 +4688,7 @@ function normalizeModes(problems, config) {
 function defaultRoles({ roleFirst, neutral, statusRoles, steps, stepDefaults }, accentScale) {
   const defaults = {};
   if (roleFirst) {
-    Object.assign(defaults, { text: {}, "text-subtle": {}, border: {} });
+    Object.assign(defaults, { text: {}, "text-subtle": {}, border: {}, "border-strong": {} });
     if (accentScale) Object.assign(defaults, { accent: { color: accentScale, states: ["hover", "active"] }, "text-on-accent": {} });
     for (const [role, scale] of Object.entries(statusRoles)) {
       defaults[role] = { kind: "feedback", color: scale };
@@ -4554,7 +4722,8 @@ function normalizeRoles(problems, config, inputs) {
   const { formula, scales, neutral, statusRoles, steps, surfaces } = inputs;
   const statusScales = new Set(Object.values(statusRoles));
   const accentScale = (scales.find((s) => !s.builtIn && !isNeutral(s) && !statusScales.has(s.name) && s.name !== neutral) ?? scales.find((s) => !s.builtIn && !isNeutral(s) && !statusScales.has(s.name)) ?? scales.find((s) => !s.builtIn && !isNeutral(s)))?.name;
-  const merged = defaultRoles(inputs, accentScale);
+  const useNeeds = config.needs !== void 0 || inputs.roleFirst && config.roles === void 0;
+  const merged = useNeeds ? {} : defaultRoles(inputs, accentScale);
   const userRoles = config.roles ?? {};
   if (typeof userRoles !== "object" || Array.isArray(userRoles)) problems.push("roles must be an object.");
   else
@@ -4588,7 +4757,7 @@ function normalizeRoles(problems, config, inputs) {
         problems.push(`roles.${role} "${String(ref)}" must point to a color step like "${neutral ?? "gray"}.${steps.at(-3)?.name ?? "1400"}" or a surface like "surface.${BASE_SURFACE}". ${available}`);
       else if (group !== "surface") referencedSteps.add(item);
       const checked = role in userRoles && group !== "surface" && kind !== "on" && !/disabled/i.test(role);
-      normalized[role] = { name: role, kind, ref, floor: checked ? ROLE_FLOORS[formula]?.[kind] ?? 0 : 0 };
+      normalized[role] = { name: role, kind, ref, floor: checked && ROLE_KINDS.includes(kind) ? roleFloor(role, kind, formula) : 0 };
     } else {
       const result = normalizeRoleSpec(problems, role, value, formula, scaleNames, defaultScale);
       if (result) {
@@ -4597,18 +4766,26 @@ function normalizeRoles(problems, config, inputs) {
       }
     }
   }
+  let needs = {};
+  if (useNeeds) {
+    const result = normalizeNeeds(problems, config.needs ?? defaultNeeds(neutral, accentScale, [...statusScales], formula), formula, scaleNames, statusScales);
+    Object.assign(normalized, result.roles);
+    Object.assign(specs, result.specs);
+    needs = result.meta;
+  }
+  spreadTiers(normalized, specs, formula);
   const roles = expandStates(normalized, specs);
   for (const role of Object.values(roles))
     if (role.pair && (!roles[role.pair] || roles[role.pair].kind === "on" || roles[role.pair].ref))
       problems.push(`roles.${role.name} sits on "${role.pair}", which must be a generated role (not a reference or another on-color).`);
-  return { roles, referencedSteps };
+  return { roles, referencedSteps, needs };
 }
 function checkNameCollisions(problems, scales, roles) {
   const used = /* @__PURE__ */ new Map();
-  const claim = (key, owner) => {
-    const previous = used.get(key);
-    if (previous) problems.push(`The name "${key}" is used by both ${previous} and ${owner}; rename one of them.`);
-    else used.set(key, owner);
+  const claim = (key2, owner) => {
+    const previous = used.get(key2);
+    if (previous) problems.push(`The name "${key2}" is used by both ${previous} and ${owner}; rename one of them.`);
+    else used.set(key2, owner);
   };
   claim("surface", "the surface group");
   scales.forEach((s) => claim(s.name, `color "${s.name}"`));
@@ -4631,6 +4808,10 @@ function normalizeConfig(config) {
   const interpolation = config.interpolation ?? "oklch";
   if (interpolation !== "oklch" && interpolation !== "rgb") problems.push(`interpolation must be "oklch" or "rgb".`);
   inRange(problems, "polarityCompensation", config.polarityCompensation, 0, 1);
+  if (config.colorScaleType !== void 0 && config.colorScaleType !== "dynamic-blend" && config.colorScaleType !== "opaque")
+    problems.push(`colorScaleType must be "dynamic-blend" or "opaque".`);
+  inRange(problems, "backgroundBlend", config.backgroundBlend, 0, 1);
+  inRange(problems, "colorSourceCurveOffset", config.colorSourceCurveOffset, -1, 1);
   const roleFirst = config.steps === void 0;
   const scales = normalizeColors(problems, config, interpolation);
   const backgroundScale = pickBackground(problems, config, scales, interpolation);
@@ -4638,7 +4819,7 @@ function normalizeConfig(config) {
   const { steps, stepDefaults } = normalizeSteps(problems, config, formula);
   const surfaces = normalizeSurfaces(problems, config, scales);
   const { modes, defaultMode } = normalizeModes(problems, config);
-  const { roles, referencedSteps } = normalizeRoles(problems, config, {
+  const { roles, referencedSteps, needs } = normalizeRoles(problems, config, {
     formula,
     roleFirst,
     scales,
@@ -4661,40 +4842,943 @@ function normalizeConfig(config) {
     steps,
     surfaces,
     roles,
+    needs,
     modes,
     defaultMode,
     roleFirst,
     outputSteps: roleFirst ? steps.map((s) => s.name).filter((name) => referencedSteps.has(name)) : steps.map((s) => s.name),
-    spacing: config.spacing
+    spacing: config.spacing,
+    blend: {
+      colorScaleType: config.colorScaleType ?? DEFAULT_BLEND.colorScaleType,
+      backgroundBlend: config.backgroundBlend ?? DEFAULT_BLEND.backgroundBlend,
+      colorSourceCurveOffset: config.colorSourceCurveOffset ?? DEFAULT_BLEND.colorSourceCurveOffset
+    }
   };
+}
+
+// src/output/platform.ts
+var WIDE = "Modern browsers and design tokens support wide-gamut OKLCH, so colors keep their full range and older screens map them down automatically.";
+var P3 = "This platform is built around Display P3, so colors are limited to P3 and written as P3 red, green, and blue values.";
+var SRGB = "This technology only reliably supports sRGB, so colors are mapped into sRGB and written as hex.";
+var TABLE = {
+  web: { gamut: "rec2020", format: "oklch", reason: WIDE },
+  css: { gamut: "rec2020", format: "oklch", reason: WIDE },
+  tailwind: { gamut: "rec2020", format: "oklch", reason: WIDE },
+  dtcg: { gamut: "rec2020", format: "oklch", reason: WIDE },
+  ios: { gamut: "display-p3", format: "rgb", reason: P3 },
+  swiftui: { gamut: "display-p3", format: "rgb", reason: P3 },
+  uikit: { gamut: "display-p3", format: "rgb", reason: P3 },
+  macos: { gamut: "display-p3", format: "rgb", reason: P3 },
+  visionos: { gamut: "display-p3", format: "rgb", reason: P3 },
+  android: { gamut: "display-p3", format: "rgb", reason: P3 },
+  compose: { gamut: "display-p3", format: "rgb", reason: P3 },
+  flutter: { gamut: "srgb", format: "hex", reason: SRGB },
+  "react-native": { gamut: "srgb", format: "hex", reason: SRGB },
+  email: { gamut: "srgb", format: "hex", reason: SRGB },
+  legacy: { gamut: "srgb", format: "hex", reason: SRGB }
+};
+var PLATFORMS = Object.keys(TABLE);
+function platformOutput(platform) {
+  const entry = TABLE[platform];
+  if (!entry) throw new Error(`Unknown platform "${platform}". Choose one of: ${PLATFORMS.join(", ")}.`);
+  return { ...entry };
+}
+
+// src/analyze/analyze.ts
+var AnalyzeError = class extends Error {
+};
+var BACKGROUND_NAMES = /^(?:color-)?(bg|background|page|canvas|base|body|app-bg|background-default)$/i;
+var ALIASES = [
+  [/(^|-)(danger|destructive|critical|negative|error|success|positive|warning|caution|info|notice)$/i, "feedback"],
+  [/(^|-)(fg|foreground|muted|body|heading|title|label|copy|ink|subtle)($|-)/i, "text"],
+  [/(^|-)(bg|surface|canvas|card|panel|page|sunken|raised|overlay)($|-)/i, "tint"],
+  [/(stroke|line|separator|ring|edge)/i, "border"]
+];
+var ON_SUFFIX = /^(.+)-(ink|fg|foreground|text|contrast|label)$/i;
+var FLAT_LIGHTNESS = 0.04;
+var HUE_DRIFT = 15;
+var CHROMATIC = 0.04;
+var strip = (name) => name.replace(/^-+/, "").replace(/^color-/i, "");
+function oklchOf(color) {
+  const [l, c, h] = new Color(color).to("oklch").coords.map((v) => Number(v) || 0);
+  return [Number(l.toFixed(4)), Number(c.toFixed(4)), Number(h.toFixed(2))];
+}
+function guessKind(name, names) {
+  const plain = strip(name).toLowerCase();
+  const pair = pairOf(plain);
+  if (pair) return { kind: "on", on: [...names].find((n2) => strip(n2).toLowerCase() === pair) };
+  const suffix = ON_SUFFIX.exec(plain);
+  const base = suffix && [...names].find((n2) => strip(n2).toLowerCase() === suffix[1]);
+  if (base) return { kind: "on", on: base };
+  if (FEEDBACK_NAMES.includes(plain)) return { kind: "feedback" };
+  const kind = inferKind(plain);
+  if (kind !== "accent") return { kind };
+  return { kind: ALIASES.find(([pattern]) => pattern.test(plain))?.[1] ?? "accent" };
+}
+function hueGap(a, b2) {
+  const d2 = Math.abs(a - b2) % 360;
+  return d2 > 180 ? 360 - d2 : d2;
+}
+function readColor(name, value) {
+  try {
+    return { color: value, oklch: oklchOf(value) };
+  } catch {
+    throw new AnalyzeError(`"${name}" is "${value}", which doesn't look like a CSS color.`);
+  }
+}
+function findBackground(mode, input) {
+  const colors = Object.fromEntries(Object.entries(input.colors).map(([n2, v]) => [n2, typeof v === "string" ? v : v.color]));
+  if (input.background !== void 0) {
+    if (input.background in colors) return { name: input.background, color: colors[input.background] };
+    return { color: input.background };
+  }
+  const name = Object.keys(colors).find((n2) => BACKGROUND_NAMES.test(strip(n2)));
+  if (!name) throw new AnalyzeError(`Mode "${mode}" needs a background: add "background" (a color, or the name of one of its colors).`);
+  return { name, color: colors[name] };
+}
+function analyzeMode(mode, input, formula) {
+  if (!input || typeof input.colors !== "object" || Object.keys(input.colors).length === 0)
+    throw new AnalyzeError(`Mode "${mode}" needs at least one color in "colors".`);
+  const found = findBackground(mode, input);
+  const background = { ...found, ...readColor(found.name ?? "background", found.color) };
+  const names = new Set(Object.keys(input.colors));
+  const values = {};
+  for (const [name, value] of Object.entries(input.colors)) values[name] = typeof value === "string" ? value : value?.color;
+  const colors = [];
+  for (const [name, value] of Object.entries(input.colors)) {
+    if (name === background.name) continue;
+    const { color, oklch } = readColor(name, values[name]);
+    const guess = guessKind(name, names);
+    const kind = typeof value === "object" && value.kind || guess.kind;
+    const on = typeof value === "object" && value.on || guess.on;
+    if (on !== void 0 && !(on in values) && on !== "background")
+      throw new AnalyzeError(`"${name}" sits on "${on}", which isn't one of the colors in mode "${mode}".`);
+    const under = on && on !== "background" ? values[on] : background.color;
+    const measured = contrast(color, under, formula);
+    const floor = ROLE_FLOORS[formula][kind] ?? 0;
+    colors.push({
+      name,
+      color,
+      kind,
+      on: on ?? "background",
+      contrast: Number(measured.toFixed(2)),
+      floor,
+      passes: measured >= floor,
+      safeFor: safeFor(measured, formula),
+      oklch
+    });
+  }
+  return { background, colors };
+}
+var unit = (formula, value) => formula === "apca" ? `Lc ${value}` : `${value}:1`;
+function analyzeColors(input) {
+  const formula = input.formula ?? "wcag2";
+  if (!input?.modes || typeof input.modes !== "object" || Object.keys(input.modes).length === 0)
+    throw new AnalyzeError('Give at least one mode, for example: { "modes": { "light": { "colors": { "bg": "#fff", "text": "#222" } } } }');
+  const modes = {};
+  for (const [mode, value] of Object.entries(input.modes)) modes[mode] = analyzeMode(mode, value, formula);
+  const findings = [];
+  for (const [mode, { colors }] of Object.entries(modes)) {
+    for (const c of colors)
+      if (!c.passes)
+        findings.push({
+          level: "warning",
+          code: "below-floor",
+          mode,
+          colors: [c.name],
+          message: `${c.name} (${c.kind}) has ${unit(formula, c.contrast)} on ${c.on}; it needs at least ${unit(formula, c.floor)}.`
+        });
+    const text = colors.filter((c) => c.kind === "text" && c.on === "background").sort((a, b2) => a.oklch[0] - b2.oklch[0]);
+    for (let i = 1; i < text.length; i += 1)
+      if (Math.abs(text[i].oklch[0] - text[i - 1].oklch[0]) < FLAT_LIGHTNESS)
+        findings.push({
+          level: "note",
+          code: "flat-hierarchy",
+          mode,
+          colors: [text[i - 1].name, text[i].name],
+          message: `${text[i - 1].name} and ${text[i].name} look almost the same (lightness differs by less than ${FLAT_LIGHTNESS}), so they don't show a clear text hierarchy. Merge them or spread them apart.`
+        });
+    const feedbackColors2 = colors.filter((c) => c.kind === "feedback");
+    if (feedbackColors2.length >= 2) {
+      const report3 = checkCvd(Object.fromEntries(feedbackColors2.map((c) => [c.name, c.color])));
+      for (const pair of report3.failing)
+        findings.push({
+          level: "warning",
+          code: "cvd-clash",
+          mode,
+          colors: [pair.a, pair.b],
+          message: `${pair.a} and ${pair.b} are too similar for ${pair.vision === "normal" ? "typical vision" : `${pair.vision} color blindness`} (\u0394E ${pair.deltaE.toFixed(1)}).`
+        });
+    }
+  }
+  const names = Object.keys(modes);
+  for (let i = 0; i < names.length; i += 1)
+    for (let j = i + 1; j < names.length; j += 1) {
+      const [a, b2] = [modes[names[i]], modes[names[j]]];
+      for (const ca of a.colors) {
+        const cb = b2.colors.find((c) => c.name === ca.name);
+        if (!cb) continue;
+        if (ca.oklch[1] >= CHROMATIC && cb.oklch[1] >= CHROMATIC && hueGap(ca.oklch[2], cb.oklch[2]) > HUE_DRIFT)
+          findings.push({
+            level: "note",
+            code: "hue-drift",
+            colors: [ca.name],
+            message: `${ca.name} changes hue by ${hueGap(ca.oklch[2], cb.oklch[2]).toFixed(0)}\xB0 between ${names[i]} and ${names[j]}, so the brand may not look the same.`
+          });
+        const [light, dark] = a.background.oklch[0] >= b2.background.oklch[0] ? [ca, cb] : [cb, ca];
+        const darkMode = light === ca ? names[j] : names[i];
+        if (ca.kind === "text" && ca.on === "background" && dark.contrast < light.contrast * 0.9)
+          findings.push({
+            level: "note",
+            code: "weaker-dark-text",
+            mode: darkMode,
+            colors: [ca.name],
+            message: `${ca.name} has less contrast in ${darkMode} (${unit(formula, dark.contrast)}) than in the lighter mode (${unit(formula, light.contrast)}). Light text on dark looks weaker, so it usually needs as much contrast or more.`
+          });
+      }
+    }
+  return { formula, modes, findings };
+}
+var toName = (name) => strip(name).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "color";
+var STEP_DEFAULT_ROLES = ["text", "text-subtle", "text-disabled", "border", "border-strong", "accent", "accent-hover", "accent-active", "text-on-accent"];
+function settingsFromMode(analyzed, modeName, formula = "wcag2") {
+  const roleNames = {};
+  const skipped = [];
+  const used = /* @__PURE__ */ new Set(["surface"]);
+  const unique = (base) => {
+    let name = base;
+    for (let n2 = 2; used.has(name); n2 += 1) name = `${base}-${n2}`;
+    used.add(name);
+    return name;
+  };
+  const kept = analyzed.colors.filter((c) => {
+    if (c.on !== "background") {
+      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
+      return false;
+    }
+    return true;
+  });
+  for (const c of kept) roleNames[c.name] = unique(toName(c.name));
+  const neutralKeys = [analyzed.background, ...kept.filter((c) => c.oklch[1] < CHROMATIC)].sort((a, b2) => b2.oklch[0] - a.oklch[0]).map((c) => c.color).filter((color, i, all) => all.indexOf(color) === i);
+  const colors = {};
+  const neutral = unique("neutral");
+  colors[neutral] = neutralKeys.length === 1 ? neutralKeys[0] : neutralKeys;
+  const scaleOf = {};
+  for (const c of kept) {
+    if (c.oklch[1] < CHROMATIC) scaleOf[c.name] = neutral;
+    else {
+      const scale = unique(`${roleNames[c.name]}-key`);
+      colors[scale] = c.color;
+      scaleOf[c.name] = scale;
+    }
+  }
+  const steps = {};
+  const roles = {};
+  const minStep = formula === "apca" ? 0 : 1;
+  for (const c of kept) {
+    const role = roleNames[c.name];
+    steps[role] = Math.max(minStep, c.contrast);
+    roles[role] = { ref: `${scaleOf[c.name]}.${role}`, kind: c.kind === "on" ? "text" : c.kind };
+  }
+  for (const role of STEP_DEFAULT_ROLES) if (!(role in roles)) roles[role] = null;
+  const dark = analyzed.background.oklch[0] < 0.5;
+  const config = {
+    colors,
+    background: { color: neutral },
+    steps,
+    roles,
+    status: false,
+    ...formula === "apca" ? { formula } : { colorScaleType: "opaque" },
+    modes: {
+      [modeName]: {
+        backgroundLightness: Number(analyzed.background.oklch[0].toFixed(4)),
+        // An existing dark mode already has the contrast it was designed with; don't add more.
+        ...dark && formula === "wcag2" && { polarityCompensation: 0 }
+      }
+    }
+  };
+  return { config, roleNames, skipped };
+}
+
+// src/analyze/read.ts
+var NOT_COLORS = /^(transparent|currentcolor|inherit|initial|unset|revert|none)$/i;
+var HSL_CHANNELS = /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/;
+function asColor(value) {
+  const text = value.trim();
+  if (!text || NOT_COLORS.test(text)) return void 0;
+  const candidate = HSL_CHANNELS.test(text) ? `hsl(${text})` : text;
+  try {
+    new Color(candidate);
+    return candidate;
+  } catch {
+    return void 0;
+  }
+}
+function modeOf(stack) {
+  const text = stack.map((part) => part.startsWith("@") ? part : part.split(",")[0]).join(" ");
+  if (/prefers-contrast|\[data-contrast\s*=/i.test(text)) return void 0;
+  const named = NAMED.exec(text);
+  if (named) return named[1];
+  if (/prefers-color-scheme:\s*dark/i.test(text) || /(^|[\s,])\.dark\b/.test(text)) return "dark";
+  if (/prefers-color-scheme:\s*light/i.test(text) || /(^|[\s,])\.light\b/.test(text)) return "light";
+  if (stack.length === 0 || /(:root|@theme|^html\b|\bhtml\b|\bbody\b)/i.test(text)) return "";
+  return void 0;
+}
+var NAMED = /\[data-(?:theme|mode|color-scheme)\s*=\s*["']?([\w-]+)["']?\]/i;
+function readCss(text) {
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  const modes = { "": {} };
+  let rootName;
+  const stack = [];
+  let start = 0;
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i];
+    if (ch === "{") {
+      stack.push(css.slice(start, i).trim());
+      start = i + 1;
+    } else if (ch === "}" || ch === ";") {
+      const declaration = /^\s*--([\w-]+)\s*:\s*([\s\S]+?)\s*(!important)?\s*$/.exec(css.slice(start, i));
+      const mode = declaration ? modeOf(stack) : void 0;
+      if (declaration && mode !== void 0) (modes[mode] ??= {})[declaration[1]] = declaration[2];
+      if (declaration && mode === "") rootName ??= NAMED.exec(stack.at(-1) ?? "")?.[1];
+      if (ch === "}") stack.pop();
+      start = i + 1;
+    }
+  }
+  return { modes, rootName };
+}
+function readJson(data) {
+  const flat = {};
+  const paths = /* @__PURE__ */ new Map();
+  const walk = (node, path2, type2) => {
+    if (typeof node === "string") {
+      flat[path2.join("-")] = node;
+      paths.set(path2.join("."), path2.join("-"));
+      return;
+    }
+    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    const record = node;
+    const ownType = typeof record.$type === "string" ? record.$type : type2;
+    if ("$value" in record) {
+      if (ownType && ownType !== "color") return;
+      const value = record.$value;
+      const name = path2.join("-");
+      paths.set(path2.join("."), name);
+      if (typeof value === "string") flat[name] = value;
+      else if (value && typeof value === "object") {
+        const { hex, colorSpace, components, alpha } = value;
+        const a = alpha !== void 0 ? ` / ${alpha}` : "";
+        if (typeof hex === "string" && alpha === void 0) flat[name] = hex;
+        else if (colorSpace && Array.isArray(components))
+          flat[name] = ["oklch", "oklab", "lab", "lch", "hsl", "hwb"].includes(colorSpace) ? `${colorSpace}(${components.join(" ")}${a})` : `color(${colorSpace} ${components.join(" ")}${a})`;
+      }
+      return;
+    }
+    for (const [key2, child] of Object.entries(record)) {
+      if (key2.startsWith("$")) continue;
+      walk(child, key2 === "DEFAULT" ? path2 : [...path2, key2], ownType);
+    }
+  };
+  walk(data, []);
+  for (const [name, value] of Object.entries(flat)) {
+    const alias = /^\{([^}]+)\}$/.exec(value.trim());
+    if (alias) flat[name] = `var(--${paths.get(alias[1]) ?? alias[1].replace(/\./g, "-")})`;
+  }
+  return flat;
+}
+function resolve(values, name, seen = /* @__PURE__ */ new Set()) {
+  const value = values[name];
+  if (value === void 0 || seen.has(name)) return void 0;
+  seen.add(name);
+  const ref = /^var\(\s*--([\w-]+)\s*(?:,\s*([\s\S]+))?\)$/.exec(value.trim());
+  if (!ref) return value;
+  return resolve(values, ref[1], seen) ?? ref[2]?.trim();
+}
+var isDark = (color) => (Number(new Color(color).to("oklch").coords[0]) || 0) < 0.5;
+var BACKGROUND = /^(?:color-)?(bg|background|page|canvas|base|body|app-bg|background-default)$/i;
+function readProjectColors(text, kind) {
+  if (typeof text !== "string" || !text.trim()) throw new AnalyzeError("The project file is empty.");
+  const type2 = kind ?? (/^\s*[[{]/.test(text) ? "json" : "css");
+  let raw;
+  let rootName;
+  if (type2 === "json") {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      throw new AnalyzeError(`The colors file is not valid JSON: ${error.message}`);
+    }
+    raw = { "": readJson(data) };
+  } else ({ modes: raw, rootName } = readCss(text));
+  const skipped = /* @__PURE__ */ new Set();
+  const modes = {};
+  for (const [mode, overrides] of Object.entries(raw)) {
+    const values = mode === "" ? overrides : { ...raw[""], ...overrides };
+    const colors = {};
+    for (const name2 of Object.keys(values)) {
+      const color = asColor(resolve(values, name2) ?? "");
+      if (color) colors[name2] = color;
+      else if (mode === "" || name2 in overrides) skipped.add(name2);
+    }
+    if (Object.keys(colors).length === 0) continue;
+    let name = mode;
+    if (mode === "") {
+      const bg = Object.keys(colors).find((n2) => BACKGROUND.test(n2));
+      const guess = rootName ?? (bg ? isDark(colors[bg]) ? "dark" : "light" : "default");
+      name = guess in raw ? "default" : guess;
+    }
+    modes[name] = { colors };
+  }
+  const colorish = [...skipped].filter((n2) => /color|bg|background|fg|text|border|accent|brand|surface|ring|shadow/i.test(n2));
+  if (Object.keys(modes).length === 0) throw new AnalyzeError("No colors found. Give a CSS file with custom properties (such as --brand: #0066ff) or a colors JSON file.");
+  return { modes, skipped: colorish };
+}
+
+// src/output/into.ts
+var IntoError = class extends Error {
+};
+var round = (n2) => Number((Number(n2) || 0).toFixed(4));
+var key = (name) => name.replace(/^-+/, "").replace(/^color-/i, "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+function oklchText(value) {
+  if (/^oklch\(/i.test(value.css)) return value.css;
+  const [l, c, h] = value.oklch;
+  return `oklch(${round(l * 100)}% ${round(c)} ${round(h)})`;
+}
+function inSyntax(original, value, syntax = "keep") {
+  if (syntax === "oklch") return oklchText(value);
+  const text = original.trim().toLowerCase();
+  if (text.startsWith("#")) return value.hex;
+  if (text.startsWith("oklch(")) return oklchText(value);
+  const space = /^(rgba?|hsla?|hwb|lab|lch|oklab)\(/.exec(text)?.[1].replace(/a$/, "").replace(/^rgb$/, "srgb");
+  if (space) return new Color(value.hex).to(space).toString();
+  if (text.startsWith("color(")) return value.css;
+  return value.hex;
+}
+var DTCG_SPACE = { "display-p3": "p3", "srgb-linear": "srgb-linear", srgb: "srgb" };
+function objectValue(original, value, syntax) {
+  const space = syntax === "oklch" ? "oklch" : String(original.colorSpace ?? "srgb");
+  const source = syntax === "oklch" || space !== "srgb" ? value.css : value.hex;
+  const coords = new Color(source).to(DTCG_SPACE[space] ?? space).coords.map(round);
+  return { ...original, colorSpace: space, components: coords, ..."hex" in original && { hex: value.hex } };
+}
+function fileFor(template, mode, modes) {
+  const [first, ...rest] = template.split(".");
+  if (rest.length === 0) return `${first}-${mode}`;
+  return modes.includes(first) || first === "default" ? [mode, ...rest].join(".") : [`${first}-${mode}`, ...rest].join(".");
+}
+function fillTemplate(templateText, templateName, theme, options = {}) {
+  let template;
+  try {
+    template = JSON.parse(templateText);
+  } catch {
+    throw new IntoError("--into needs a design-token or colors JSON file. For CSS, point the project's names at the generated variables instead (--text: var(--color-text)).");
+  }
+  const all = Object.keys(theme.modes);
+  const modes = options.modes ?? all;
+  const missing = modes.filter((m) => !all.includes(m));
+  if (missing.length) throw new IntoError(`No mode named ${missing.map((m) => `"${m}"`).join(", ")} in the settings. Modes: ${all.join(", ")}.`);
+  const syntax = options.syntax ?? "keep";
+  const unmatched = /* @__PURE__ */ new Set();
+  const files = modes.map((mode) => {
+    const generated = theme.modes[mode];
+    const roles = new Map(Object.entries(generated.roles).map(([name, role]) => [key(name), role]));
+    const lookup = (path2) => {
+      const name = path2.join("-");
+      const last2 = path2.at(-1) ?? "";
+      if (BACKGROUND.test(key(name)) || BACKGROUND.test(last2)) return generated.background;
+      return roles.get(key(name)) ?? roles.get(key(path2.filter((p2) => p2.toLowerCase() !== "color").join("-")));
+    };
+    const fill = (node, path2, type2) => {
+      if (!node || typeof node !== "object" || Array.isArray(node)) {
+        if (typeof node !== "string" || /^\{.*\}$|^var\(/.test(node.trim())) return node;
+        const value = lookup(path2);
+        if (!value) {
+          if (isColor(node)) unmatched.add(path2.join("."));
+          return node;
+        }
+        return inSyntax(node, value, syntax);
+      }
+      const record = node;
+      const ownType = typeof record.$type === "string" ? record.$type : type2;
+      if ("$value" in record) {
+        if (ownType && ownType !== "color") return record;
+        const original = record.$value;
+        if (typeof original === "string" && /^\{.*\}$/.test(original.trim())) return record;
+        const value = lookup(path2);
+        if (!value) {
+          unmatched.add(path2.join("."));
+          return record;
+        }
+        const $value = typeof original === "string" ? inSyntax(original, value, syntax) : objectValue(original, value, syntax);
+        return { ...record, $value };
+      }
+      return Object.fromEntries(
+        Object.entries(record).map(([k, child]) => [k, k.startsWith("$") ? child : fill(child, k === "DEFAULT" ? path2 : [...path2, k], ownType)])
+      );
+    };
+    return { mode, name: fileFor(templateName, mode, all), text: `${JSON.stringify(fill(template, []), null, 2)}
+` };
+  });
+  return { files, unmatched: [...unmatched] };
+}
+function isColor(text) {
+  try {
+    new Color(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// src/palettes/palette.ts
+var PALETTE_KINDS = ["categorical", "sequential", "diverging"];
+var CATEGORICAL_DELTA_E = 11;
+var ORDERED_DELTA_E = 5;
+var DEFAULT_KEYS = { sequential: ["#0265dc"], diverging: ["#0265dc", "#d1531d"], categorical: [] };
+var LIMITS = { categorical: [2, 12], sequential: [3, 256], diverging: [3, 256] };
+var MAX_CLASSES = 11;
+var CHECKED_CLASSES = 7;
+var DEFAULT_SCALE_COUNT = 21;
+var PaletteError = class extends Error {
+};
+var r = (v, d2 = 4) => Number(v.toFixed(d2));
+function oklchOf2(css) {
+  const [l, c, h] = new Color(css).to("oklch").coords.map((v) => Number(v) || 0);
+  return [l, c, h];
+}
+function maxChroma(l, h) {
+  let [lo, hi] = [0, 0.37];
+  for (let i = 0; i < 16; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (new Color("oklch", [l, mid, h]).inGamut("srgb")) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+function hexOf(l, c, h) {
+  return new Color("oklch", [l, Math.min(c, maxChroma(l, h)), h]).to("srgb").toString({ format: "hex" });
+}
+function labsOf(hex) {
+  const linear = new Color(hex).to("srgb-linear").coords.map((v) => Number(v) || 0);
+  return Object.fromEntries(VISIONS.map((v) => [v, labOfLinear(simulateCvd(linear, v))]));
+}
+var worstDelta = (x, y) => Math.min(...VISIONS.map((v) => deltaE2000(x[v], y[v])));
+function closestPair(labs, pairs) {
+  let closest = { a: 1, b: 2, vision: "normal", deltaE: Infinity };
+  for (const [a, b2] of pairs)
+    for (const vision of VISIONS) {
+      const deltaE2 = deltaE2000(labs[a][vision], labs[b2][vision]);
+      if (deltaE2 < closest.deltaE) closest = { a: a + 1, b: b2 + 1, vision, deltaE: r(deltaE2, 2) };
+    }
+  return closest;
+}
+function categorical(count, seeds, background, minContrast, warnings) {
+  const pool = [];
+  for (let l = 0.42; l <= 0.88; l += 0.0575)
+    for (let h = 0; h < 360; h += 10) {
+      const c = Math.min(maxChroma(l, h), 0.22);
+      if (c < 0.07) continue;
+      const hex = hexOf(l, c, h);
+      if (contrast(hex, background) >= minContrast && !pool.includes(hex)) pool.push(hex);
+    }
+  const chosen = seeds.map((s) => new Color(s).toGamut({ space: "srgb" }).to("srgb").toString({ format: "hex" }));
+  for (const [i, hex] of chosen.entries())
+    if (contrast(hex, background) < minContrast)
+      warnings.push(`Color ${i + 1} (${hex}) has ${r(contrast(hex, background), 2)}:1 against the background; chart marks need ${minContrast}:1, or a visible outline.`);
+  if (pool.length < count - chosen.length)
+    throw new PaletteError(`Not enough colors reach ${minContrast}:1 against ${background}. Lower minContrast, use fewer colors, or use a lighter or darker background.`);
+  const poolLabs = pool.map(labsOf);
+  const chosenLabs = chosen.map(labsOf);
+  if (chosen.length === 0) {
+    const start = labsOf(hexOf(0.55, 0.15, 255)).normal;
+    const first = poolLabs.reduce((best, labs, i) => deltaE2000(labs.normal, start) < deltaE2000(poolLabs[best].normal, start) ? i : best, 0);
+    chosen.push(pool[first]);
+    chosenLabs.push(poolLabs[first]);
+  }
+  while (chosen.length < count) {
+    let best = -1;
+    let bestScore = -Infinity;
+    poolLabs.forEach((labs, i) => {
+      if (chosen.includes(pool[i])) return;
+      const score = Math.min(...chosenLabs.map((c) => worstDelta(labs, c)));
+      if (score > bestScore) [best, bestScore] = [i, score];
+    });
+    chosen.push(pool[best]);
+    chosenLabs.push(poolLabs[best]);
+  }
+  const pairs = [];
+  for (let a = 0; a < count; a += 1) for (let b2 = a + 1; b2 < count; b2 += 1) pairs.push([a, b2]);
+  return { hexes: chosen, pairs };
+}
+var ends = (backgroundL) => backgroundL < 0.5 ? [Math.min(backgroundL + 0.12, 0.45), 0.95] : [Math.max(backgroundL - 0.07, 0.6), 0.27];
+var LIGHT_HUE = 95;
+var DARK_HUE = 275;
+var SEQUENTIAL_SPIN = 60;
+var DIVERGING_SPIN = 30;
+var DIVERGING_TEST_L = 0.5;
+var hueDiff = (from, to2) => ((to2 - from) % 360 + 540) % 360 - 180;
+var toward = (h, target, max) => {
+  const d2 = hueDiff(h, target);
+  return (h + Math.sign(d2) * Math.min(Math.abs(d2), max) + 360) % 360;
+};
+function path(keys, backgroundL, spin) {
+  const [from, to2] = ends(backgroundL);
+  const onLight = backgroundL >= 0.5;
+  const tOf = (l) => Math.min(0.85, Math.max(0.15, (l - from) / (to2 - from)));
+  const chroma = (c) => Math.max(c, 0.04);
+  const sorted = [...keys].sort((a, b2) => tOf(a[0]) - tOf(b2[0]));
+  const [weak, strong] = [sorted[0], sorted[sorted.length - 1]];
+  let stops;
+  if (sorted.length === 1) {
+    stops = [
+      [0, chroma(weak[1]) * 0.35, toward(weak[2], onLight ? LIGHT_HUE : DARK_HUE, spin)],
+      [tOf(weak[0]), chroma(weak[1]), weak[2]],
+      [1, chroma(weak[1]), toward(weak[2], onLight ? DARK_HUE : LIGHT_HUE, spin)]
+    ];
+  } else {
+    let [tw, ts] = [tOf(weak[0]), tOf(strong[0])];
+    if (ts - tw < 0.2) [tw, ts] = [0.3, 0.7];
+    stops = [
+      [0, chroma(weak[1]) * 0.35, weak[2]],
+      [tw, chroma(weak[1]), weak[2]],
+      [ts, chroma(strong[1]), strong[2]],
+      [1, chroma(strong[1]), strong[2]]
+    ];
+  }
+  return (t) => {
+    const i = Math.max(0, stops.findIndex(([st], k) => k > 0 && t <= st) - 1);
+    const [[t0, c0, h0], [t1, c13, h1]] = [stops[i], stops[Math.min(i + 1, stops.length - 1)]];
+    const f2 = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+    return [from + (to2 - from) * t, c0 + (c13 - c0) * f2, (h0 + hueDiff(h0, h1) * f2 + 360) % 360];
+  };
+}
+var normalLab = (hex) => labOfLinear(new Color(hex).to("srgb-linear").coords.map((v) => Number(v) || 0));
+function evenlyDifferent(at, count) {
+  const lab2 = (t) => normalLab(hexOf(...at(t)));
+  const samples = 200;
+  const ts = Array.from({ length: samples + 1 }, (_, i) => i / samples);
+  const labs = ts.map(lab2);
+  const along = [0];
+  for (let i = 1; i < labs.length; i += 1) along.push(along[i - 1] + deltaE2000(labs[i - 1], labs[i]));
+  const positions = Array.from({ length: count }, (_, k) => {
+    const goal = along[samples] * k / (count - 1);
+    const found = along.findIndex((d2) => d2 >= goal);
+    const i = found < 0 ? samples : Math.max(1, found);
+    const f2 = along[i] > along[i - 1] ? Math.min(1, (goal - along[i - 1]) / (along[i] - along[i - 1])) : 0;
+    return ts[i - 1] + (ts[i] - ts[i - 1]) * f2;
+  });
+  for (let round3 = 0; round3 < (count > MAX_CLASSES ? 0 : 40); round3 += 1) {
+    const stepLabs = positions.map(lab2);
+    const gaps = positions.slice(1).map((_, i) => deltaE2000(stepLabs[i], stepLabs[i + 1]));
+    for (let j = 1; j < count - 1; j += 1) {
+      const [before, after] = [gaps[j - 1], gaps[j]];
+      positions[j] += 0.25 * (after - before) * (positions[j + 1] - positions[j - 1]) / (before + after);
+    }
+  }
+  return positions.map((t) => hexOf(...at(t)));
+}
+var MIRROR_BAND = [0.3, 0.9];
+var NEUTRAL_CHROMA2 = 0;
+var NEUTRAL_FADE = 0.3;
+function divergingHexes(first, second, count, backgroundL) {
+  const side = Math.floor(count / 2);
+  const steps = (key2) => {
+    const at = path([key2], backgroundL, DIVERGING_SPIN);
+    return Array.from({ length: side }, (_, i) => {
+      const t = (i + 1) / side;
+      const [l, c, h] = at(t);
+      return hexOf(l, NEUTRAL_CHROMA2 + (c - NEUTRAL_CHROMA2) * Math.min(1, t / NEUTRAL_FADE), h);
+    });
+  };
+  const middle = count % 2 === 1 ? [hexOf(ends(backgroundL)[0], NEUTRAL_CHROMA2, first[2])] : [];
+  const hexes = [...steps(first).reverse(), ...middle, ...steps(second)];
+  const inBand = (hex) => {
+    const l = oklchOf2(hex)[0];
+    return l >= MIRROR_BAND[0] && l <= MIRROR_BAND[1];
+  };
+  const mirrored = Array.from({ length: side }, (_, i) => [i, count - 1 - i]).filter(([a, b2]) => inBand(hexes[a]) && inBand(hexes[b2]));
+  return { hexes, mirrored };
+}
+function separateEnds(first, second, count, backgroundL) {
+  const a = labsOf(hexOf(DIVERGING_TEST_L, first[1], first[2]));
+  for (let offset = 0; offset <= 180; offset += 5)
+    for (const h of offset === 0 ? [second[2]] : [second[2] + offset, second[2] - offset]) {
+      const hue = (h + 360) % 360;
+      for (const c of [second[1], maxChroma(DIVERGING_TEST_L, hue)]) {
+        if (worstDelta(a, labsOf(hexOf(DIVERGING_TEST_L, c, hue))) < CATEGORICAL_DELTA_E) continue;
+        const end = [second[0], Math.max(c, second[1]), hue];
+        const trial = divergingHexes(first, end, Math.min(count, MAX_CLASSES), backgroundL);
+        const labs = trial.hexes.map(labsOf);
+        if (trial.mirrored.every(([x, y]) => worstDelta(labs[x], labs[y]) >= ORDERED_DELTA_E)) return { end, moved: offset > 0 };
+      }
+    }
+  return void 0;
+}
+function generatePalette(input) {
+  const { kind, count } = input;
+  if (!PALETTE_KINDS.includes(kind)) throw new PaletteError(`kind must be one of: ${PALETTE_KINDS.join(", ")}.`);
+  const [min, max] = LIMITS[kind];
+  if (!Number.isInteger(count) || count < min || count > max) throw new PaletteError(`A ${kind} palette needs a count from ${min} to ${max}.`);
+  const background = input.background ?? "#ffffff";
+  const backgroundL = oklchOf2(background)[0];
+  const keys = input.colors && input.colors.length > 0 ? input.colors : DEFAULT_KEYS[kind];
+  const warnings = [];
+  const notes = [];
+  let hexes;
+  let pairs;
+  let required = ORDERED_DELTA_E;
+  let ordered;
+  const checked = count <= MAX_CLASSES ? Array.from({ length: count }, (_, i) => i) : [...new Set(Array.from({ length: CHECKED_CLASSES }, (_, k) => Math.round(k * (count - 1) / (CHECKED_CLASSES - 1))))];
+  const neighbors = (indices) => indices.slice(1).map((index, i) => [indices[i], index]);
+  const lightnessMoves = (a, b2) => backgroundL < 0.5 ? b2 > a : b2 < a;
+  if (kind === "categorical") {
+    if (keys.length > count) throw new PaletteError(`You gave ${keys.length} colors for a ${count}-color palette.`);
+    ({ hexes, pairs } = categorical(count, keys, background, input.minContrast ?? 3, warnings));
+    required = CATEGORICAL_DELTA_E;
+    if (count > 8) warnings.push(`${count} categories are hard to tell apart by color alone. Group small ones into "Other", or label the series directly.`);
+  } else if (kind === "sequential") {
+    if (keys.length < 1 || keys.length > 2) throw new PaletteError("A sequential palette takes one key color, or two to run between.");
+    hexes = evenlyDifferent(path(keys.map(oklchOf2), backgroundL, SEQUENTIAL_SPIN), count);
+    pairs = neighbors(checked);
+    const ls = hexes.map((h) => oklchOf2(h)[0]);
+    ordered = ls.every((l, i) => i === 0 || lightnessMoves(ls[i - 1], l));
+  } else {
+    if (keys.length !== 2) throw new PaletteError("A diverging palette takes two key colors, one for each end.");
+    const [first, second] = keys.map(oklchOf2);
+    const separated = separateEnds(first, second, count, backgroundL);
+    if (separated?.moved)
+      notes.push(
+        `Moved the second end from hue ${Math.round(second[2])} to ${Math.round(separated.end[2])} so the two sides stay apart for color-blind people.`
+      );
+    if (!separated) warnings.push("No hue for the second end keeps the two sides apart for every kind of color blindness. Pick a different first color.");
+    const built = divergingHexes(first, separated?.end ?? second, count, backgroundL);
+    hexes = built.hexes;
+    pairs = neighbors(checked);
+    pairs.push(...built.mirrored.filter(([a]) => checked.includes(a)));
+    const ls = hexes.map((h) => oklchOf2(h)[0]);
+    const mid = (count - 1) / 2;
+    ordered = ls.every((l, i) => i === 0 || i - 1 < mid && i > mid || (i <= mid ? lightnessMoves(l, ls[i - 1]) : lightnessMoves(ls[i - 1], l)));
+  }
+  const closest = closestPair(hexes.map(labsOf), pairs);
+  if (closest.deltaE < required)
+    warnings.push(
+      `Colors ${closest.a} and ${closest.b} differ by only ${closest.deltaE} (needs ${required}) for ${closest.vision === "normal" ? "typical vision" : `${closest.vision} color blindness`}. Use fewer colors, add labels or patterns, or pick other key colors.`
+    );
+  if (ordered === false) warnings.push("Lightness doesn't change in one direction along the scale. Pick key colors with more room between the background and the strongest step.");
+  return {
+    kind,
+    background,
+    colors: hexes.map((hex, i) => {
+      const [l, c, h] = oklchOf2(hex);
+      return { hex, oklch: [r(l), r(c), r(h, 2)], contrast: r(contrast(hex, background), 2), ...kind !== "categorical" && { stop: r(i / (count - 1)) } };
+    }),
+    checks: { closest, required, ...ordered !== void 0 && { ordered } },
+    warnings,
+    notes
+  };
+}
+
+// src/scales/colorAtContrast.ts
+var NO_BLEND = { colorScaleType: "dynamic-blend", backgroundBlend: 0, colorSourceCurveOffset: -1 };
+function blendOf(settings) {
+  return {
+    colorScaleType: settings.colorScaleType ?? NO_BLEND.colorScaleType,
+    backgroundBlend: settings.backgroundBlend ?? NO_BLEND.backgroundBlend,
+    colorSourceCurveOffset: settings.colorSourceCurveOffset ?? NO_BLEND.colorSourceCurveOffset
+  };
+}
+function pickGenerated(colors, blend) {
+  return blend.colorScaleType === "opaque" ? colors.opaque : colors.dynamic;
+}
+var generationCache = /* @__PURE__ */ new WeakMap();
+function createGeneratedColor(linear, backgroundLuminance2, scaleData) {
+  return {
+    linear,
+    hex: linearToHex(linear, scaleData.gamut),
+    css: outputColorCss(linear, scaleData.output, scaleData.gamut),
+    measuredContrast: contrastRatio(
+      luminance(linear, scaleData.gamut),
+      backgroundLuminance2
+    )
+  };
+}
+function generateColors(scaleData, background, targetContrast, blend = NO_BLEND, sideOverride) {
+  const cacheKey = JSON.stringify([background, targetContrast, blend.backgroundBlend, blend.colorSourceCurveOffset, sideOverride]);
+  const cache = generationCache.get(scaleData.anchors) ?? /* @__PURE__ */ new Map();
+  const cached = cache.get(cacheKey);
+  if (cached) return cached;
+  const backgroundCss = outputColorCss(
+    background,
+    scaleData.output,
+    scaleData.gamut
+  );
+  if (typeof scaleData.output === "object")
+    background = parsedOutputLinear(backgroundCss, scaleData.gamut);
+  const backgroundLuminance2 = luminance(background, scaleData.gamut);
+  const isDark2 = sideOverride ?? backgroundLuminance2 > 0.1791;
+  const desiredLuminance = targetLuminance(
+    backgroundLuminance2,
+    targetContrast,
+    isDark2
+  );
+  const extremity = scaleData.neutral ? 1 : clamp01(blend.backgroundBlend + blend.colorSourceCurveOffset * (targetContrast - 1) / 11);
+  const endpoint = isDark2 ? 0 : 1;
+  const sourceLuminance = clamp01(
+    desiredLuminance + extremity * (endpoint - desiredLuminance)
+  );
+  const source = readAnchors(scaleData.anchors, sourceLuminance);
+  const sourceDifference = isDark2 ? Math.min(
+    luminance(source, scaleData.gamut) - backgroundLuminance2,
+    -1e-4
+  ) : Math.max(
+    luminance(source, scaleData.gamut) - backgroundLuminance2,
+    1e-4
+  );
+  const alpha = clamp01(
+    (desiredLuminance - backgroundLuminance2) / sourceDifference
+  );
+  const dynamicLinear = mapLinearRgb(
+    source,
+    (channel, index) => alpha * channel + (1 - alpha) * background[index]
+  );
+  const opaqueLinear = readAnchors(scaleData.anchors, desiredLuminance);
+  const final = (linear) => {
+    if (typeof scaleData.output !== "object")
+      return createGeneratedColor(linear, backgroundLuminance2, scaleData);
+    const result2 = enforceOutputContrast(
+      linear,
+      backgroundCss,
+      targetContrast,
+      scaleData.output,
+      isDark2,
+      scaleData.scale.name
+    );
+    return { ...result2, hex: linearToHex(result2.linear, scaleData.gamut) };
+  };
+  let dynamic;
+  let opaque;
+  const resolveOpaque = () => opaque ??= final(opaqueLinear);
+  const result = {
+    targetContrast,
+    targetLuminance: desiredLuminance,
+    sourceLuminance,
+    alpha,
+    isDark: isDark2,
+    sourceLinear: source,
+    get dynamic() {
+      return dynamic ??= final(dynamicLinear);
+    },
+    get opaque() {
+      return resolveOpaque();
+    },
+    get chromaDeltaE() {
+      return deltaE(
+        linearToOklab(
+          convertLinearGamut(result.dynamic.linear, scaleData.gamut, "srgb")
+        ),
+        linearToOklab(
+          convertLinearGamut(resolveOpaque().linear, scaleData.gamut, "srgb")
+        )
+      );
+    }
+  };
+  cache.set(cacheKey, result);
+  if (cache.size > 128) cache.delete(cache.keys().next().value);
+  generationCache.set(scaleData.anchors, cache);
+  return result;
+}
+
+// src/theme/surfaceGeneration.ts
+function goesLight(surface, reference, gamut) {
+  return !surface.forceDark && (surface.contrast ?? 1) <= 1.05 / (luminance(reference, gamut) + 0.05);
+}
+function deriveBaseSurface(surface, reference, gamut) {
+  const contrast2 = surface.contrast ?? 1;
+  const referenceLuminance = luminance(reference, gamut);
+  if (goesLight(surface, reference, gamut)) {
+    const maximum = Math.max(...reference, 1e-6);
+    const target2 = contrast2 * (referenceLuminance + 0.05) - 0.05;
+    const alpha = clamp01(
+      (target2 - referenceLuminance) / Math.max(referenceLuminance / maximum - referenceLuminance, 1e-6)
+    );
+    return mapLinearRgb(
+      reference,
+      (channel) => clamp01(channel + alpha * (channel / maximum - channel))
+    );
+  }
+  const target = (referenceLuminance + 0.05) / contrast2 - 0.05;
+  const factor = target / Math.max(referenceLuminance, 1e-6);
+  return mapLinearRgb(reference, (channel) => clamp01(factor * channel));
+}
+function surfaceLinear(surface, document, parent) {
+  const gamut = renderGamutForOutput(document.settings.colorOutput);
+  const base = resolvedBackgroundLinear(document);
+  if (surface.base) return base;
+  const reference = surface.reference === "base" || !parent ? base : parent;
+  if (!surface.sourceScaleId && (!surface.source || surface.source === "base")) {
+    const referenceCss = outputColorCss(
+      reference,
+      document.settings.colorOutput,
+      gamut
+    );
+    const actualReference = parsedOutputLinear(referenceCss, gamut);
+    return enforceOutputContrast(
+      deriveBaseSurface(surface, actualReference, gamut),
+      referenceCss,
+      surface.contrast ?? 1,
+      document.settings.colorOutput,
+      !goesLight(surface, actualReference, gamut),
+      surface.name
+    ).linear;
+  }
+  const scale = document.scales.find(
+    (candidate) => surface.sourceScaleId ? candidate.id === surface.sourceScaleId : candidate.name === surface.source
+  );
+  if (!scale)
+    throw new Error(`Surface ${surface.id} has an unresolved tint source.`);
+  return generateColors(
+    buildScaleData(scale, document.settings.colorOutput),
+    reference,
+    surface.contrast ?? 1,
+    blendOf(document.settings),
+    !goesLight(surface, reference, gamut)
+  ).dynamic.linear;
+}
+function resolvedBackgroundLinear(document) {
+  const scale = document.scales.find((item) => item.id === document.backgroundScaleId) ?? document.scales[0];
+  return resolveScaleColorAtLightness(
+    scale,
+    document.backgroundLightness,
+    document.settings.colorOutput
+  ).linear;
 }
 
 // src/theme/values.ts
 var SAFETY = 1.0002;
-var round = (value, places) => Number(value.toFixed(places));
+var round2 = (value, places) => Number(value.toFixed(places));
 var floor4 = (value) => Math.floor(value * 1e4 + 1e-7) / 1e4;
-function hexOf(css) {
+function hexOf2(css) {
   const srgb = new Color(css).toGamut({ space: "srgb", method: "css" }).to("srgb");
   return `#${srgb.coords.map((c) => Math.round(Math.min(1, Math.max(0, Number(c) || 0)) * 255).toString(16).padStart(2, "0")).join("")}`;
 }
-function oklchOf(css) {
+function oklchOf3(css) {
   const [l, c, h] = new Color(css).to("oklch").coords.map(Number);
   const chroma = Number.isFinite(c) ? c : 0;
-  return [round(l, 4), round(chroma, 4), chroma < 1e-4 || !Number.isFinite(h) ? 0 : round(h, 2)];
+  return [round2(l, 4), round2(chroma, 4), chroma < 1e-4 || !Number.isFinite(h) ? 0 : round2(h, 2)];
 }
 function colorValue(css, contrast2, target) {
   const capped = contrast2 + 1e-6 < target;
   return {
     css,
-    hex: hexOf(css),
-    oklch: oklchOf(css),
+    hex: hexOf2(css),
+    oklch: oklchOf3(css),
     contrast: floor4(contrast2),
-    target: round(target, 4),
+    target: round2(target, 4),
     ...capped && { capped: true }
   };
 }
 function describeTarget(formula, value) {
-  return formula === "apca" ? `Lc ${round(value, 1)}` : `${round(value, 2)}:1`;
+  return formula === "apca" ? `Lc ${round2(value, 1)}` : `${round2(value, 2)}:1`;
 }
 function strengthenHex(hex, against, minimum, measure) {
   if (measure(hex, against) + 1e-6 >= minimum) return hex;
@@ -4703,94 +5787,74 @@ function strengthenHex(hex, against, minimum, measure) {
   for (let i = 1; i <= 200; i += 1) {
     const lightness = darker ? l - i * 2e-3 : l + i * 2e-3;
     if (lightness < 0 || lightness > 1) break;
-    const candidate = hexOf(new Color("oklch", [lightness, c, h]).toString());
+    const candidate = hexOf2(new Color("oklch", [lightness, c, h]).toString());
     if (measure(candidate, against) >= minimum * SAFETY) return candidate;
   }
   return void 0;
 }
 
-// src/theme/spacing.ts
-var DEFAULT_STEP = 0.05;
-var MIN_STEP = 0.035;
-var MAX_STEP = 0.07;
-function lightnessScale(background, gamut, formula, dark) {
-  const bgY = luminance(background, gamut);
-  const backgroundL = Math.cbrt(Math.max(0, bgY));
-  const bgApca = formula === "apca" ? apcaLuminanceOfLinear(background, gamut) : 0;
-  const maxDistance = dark ? backgroundL : 1 - backgroundL;
-  const contrastAt = (distance3) => {
-    const l = Math.min(1, Math.max(0, backgroundL + (dark ? -1 : 1) * Math.min(distance3, maxDistance)));
-    const y = l ** 3;
-    return formula === "apca" ? Math.abs(apcaFromLuminance(apcaLuminanceOfLinear([y, y, y], "srgb"), bgApca)) : contrastRatio(y, bgY);
-  };
-  const distanceFor = (target) => {
-    if (contrastAt(maxDistance) <= target) return maxDistance;
-    let low = 0;
-    let high = maxDistance;
-    for (let i = 0; i < 40; i++) {
-      const mid = (low + high) / 2;
-      if (contrastAt(mid) < target) low = mid;
-      else high = mid;
-    }
-    return high;
-  };
-  return { backgroundL, dark, maxDistance, contrastAt, distanceFor };
-}
-function snapWith(items, step, maxDistance) {
-  const sorted = [...items].sort((a, b2) => a.distance - b2.distance);
-  const distances = {};
-  let cost = 0;
-  let previous;
-  for (const item of sorted) {
-    let k = Math.max(1, Math.round(item.distance / step), Math.ceil(item.floor / step - 1e-9));
-    if (previous) k = Math.max(k, item.distance > previous.distance + 1e-6 ? previous.k + 1 : previous.k);
-    const distance3 = Math.min(k * step, maxDistance);
-    distances[item.id] = distance3;
-    cost += Math.abs(distance3 - item.distance);
-    previous = { k, distance: item.distance };
-  }
-  return { cost, distances };
-}
-function snapToSteps(items, maxDistance, fixedStep) {
-  const steps = [];
-  if (fixedStep !== void 0) steps.push(fixedStep);
-  else for (let s = MIN_STEP; s <= MAX_STEP + 1e-9; s += 25e-4) steps.push(Number(s.toFixed(4)));
-  let best = { step: steps[0], ...snapWith(items, steps[0], maxDistance) };
-  for (const step of steps.slice(1)) {
-    const result = snapWith(items, step, maxDistance);
-    if (result.cost <= best.cost + 1e-9) best = { step, ...result };
-  }
-  return { step: best.step, distances: best.distances };
-}
-
 // src/theme/roleGeneration.ts
+var MIN_STATE_STEP = 0.035;
 function roleTools(roles, ctx) {
   const { formula, gamut } = ctx;
   const max = formula === "apca" ? MAX_APCA : 21;
   const dark = formula === "apca" ? ctx.apcaDark : luminance(ctx.background, gamut) > 0.1791;
   const scale = lightnessScale(ctx.background, gamut, formula, dark);
-  const floorOf = (role) => Math.min(max, Math.max(role.floor, ctx.adjust(role.floor)));
-  const statesOf = (name) => roles.filter((r) => r.base === name).sort((a, b2) => (a.step ?? 0) - (b2.step ?? 0));
+  const surfaces = ctx.surfaces ?? [];
+  const surfaceFloors = /* @__PURE__ */ new Map();
+  const onEverySurface = (floor) => {
+    if (surfaces.length === 0 || floor <= 1) return floor;
+    let found = surfaceFloors.get(floor);
+    if (found === void 0) {
+      const gray = (d2) => {
+        const l = Math.min(1, Math.max(0, scale.backgroundL + (scale.dark ? -d2 : d2)));
+        return [l ** 3, l ** 3, l ** 3];
+      };
+      const holds = (d2) => surfaces.every((s) => fast(gray(d2), s) >= floor);
+      let low = scale.distanceFor(floor);
+      let high = scale.maxDistance;
+      if (holds(low)) high = low;
+      else if (holds(high)) for (let i = 0; i < 40; i++) {
+        const mid = (low + high) / 2;
+        if (holds(mid)) high = mid;
+        else low = mid;
+      }
+      surfaceFloors.set(floor, found = Math.max(floor, scale.contrastAt(high)));
+    }
+    return found;
+  };
+  const FOREGROUND = /* @__PURE__ */ new Set(["text", "icon", "border"]);
+  const isFeedback = (name) => roles.some((r2) => r2.name === name && r2.kind === "feedback");
+  const modeFloor = (role) => modeMinimum(role.kind === "on" && isFeedback(role.pair) ? "feedback" : role.kind, role.floor, formula, ctx.adjust, ctx.lowContrast);
+  const floorOf = (role) => {
+    const floor = modeFloor(role);
+    return Math.min(max, FOREGROUND.has(role.kind) ? onEverySurface(floor) : floor);
+  };
+  const surfaceLift = (role) => {
+    const floor = modeFloor(role);
+    if (!FOREGROUND.has(role.kind) || role.pinned || floor <= 1) return 1;
+    return formula === "apca" ? 1 : onEverySurface(floor) / floor;
+  };
+  const statesOf = (name) => roles.filter((r2) => r2.base === name).sort((a, b2) => (a.step ?? 0) - (b2.step ?? 0));
   const onFloor = (pair) => {
-    const on = roles.find((r) => r.kind === "on" && r.pair === pair);
-    const floor = on?.floor ?? ROLE_FLOORS[formula].on;
-    return Math.min(max, Math.max(floor, ctx.adjust(floor)));
+    const on = roles.find((r2) => r2.kind === "on" && r2.pair === pair);
+    return Math.min(max, modeFloor({ kind: "on", floor: on?.floor ?? ROLE_FLOORS[formula].on, pair }));
   };
   const cache = /* @__PURE__ */ new Map();
   const gen = (scaleName, target) => {
     const aim = Math.min(max, target * SAFETY);
-    const key = `${scaleName}|${aim}`;
-    let swatch = cache.get(key);
+    const key2 = `${scaleName}|${aim}`;
+    let swatch = cache.get(key2);
     if (!swatch) {
       const data = ctx.scaleData(scaleName);
       if (formula === "apca") {
         const g2 = generateApcaColor(data, ctx.background, ctx.backgroundCss, aim, ctx.output, ctx.apcaDark);
         swatch = { css: g2.css, linear: g2.linear, contrast: g2.measuredContrast };
       } else {
-        const g2 = generateColors(data, ctx.background, aim).opaque;
+        const g2 = pickGenerated(generateColors(data, ctx.background, aim, ctx.blend), ctx.blend);
         swatch = { css: g2.css, linear: g2.linear, contrast: g2.measuredContrast };
       }
-      cache.set(key, swatch);
+      cache.set(key2, swatch);
     }
     return swatch;
   };
@@ -4801,41 +5865,41 @@ function roleTools(roles, ctx) {
   ];
   const fast = (text, surface) => formula === "apca" ? Math.abs(apcaFromLuminance(apcaLuminanceOfLinear(text, gamut), apcaLuminanceOfLinear(surface, gamut))) : contrastRatio(luminance(text, gamut), luminance(surface, gamut));
   const measure = (text, surface) => formula === "apca" ? Math.abs(apcaContrast(text, surface)) : measureOutputContrast(text, surface, gamut);
-  const pickOn = (surfaces, minimum) => {
+  const pickOn = (surfaces2, minimum) => {
     const scored = onOptions.map((option) => ({
       option,
-      min: Math.min(...surfaces.map((s) => fast(option.linear, s.linear)))
+      min: Math.min(...surfaces2.map((s) => fast(option.linear, s.linear)))
     }));
     const passes = (min) => min >= minimum * SAFETY;
     if (passes(scored[0].min)) return { ...scored[0], passes: true };
     const best = scored.slice(1).sort((a, b2) => b2.min - a.min)[0];
     return { ...best, passes: passes(best.min) };
   };
-  return { max, scale, floorOf, statesOf, onFloor, gen, fast, measure, pickOn };
+  return { max, scale, floorOf, surfaceLift, statesOf, onFloor, gen, fast, measure, pickOn };
 }
 function separateFeedbackRoles(generated, ctx, tools, step, painted) {
   const { gamut } = ctx;
   const { floorOf, fast, pickOn, onFloor, measure } = tools;
   const { values, swatches, missed } = painted;
-  const feedbackRoles = generated.filter((r) => r.kind === "feedback" && !r.base && swatches[r.name]);
+  const feedbackRoles = generated.filter((r2) => r2.kind === "feedback" && !r2.base && swatches[r2.name]);
   if (feedbackRoles.length < 2) return void 0;
   const realize = ([l, c, h]) => gamutClamp(l, c, h, gamut);
   const result = separateFeedback(
-    Object.fromEntries(feedbackRoles.map((r) => [r.name, [...linearToOklch(convertLinearGamut(swatches[r.name].linear, gamut, "srgb"))]])),
+    Object.fromEntries(feedbackRoles.map((r2) => [r2.name, [...linearToOklch(convertLinearGamut(swatches[r2.name].linear, gamut, "srgb"))]])),
     {
       realize: (value) => convertLinearGamut(realize(value), gamut, "srgb"),
       accepts: (name, value) => {
-        const role = feedbackRoles.find((r) => r.name === name);
+        const role = feedbackRoles.find((r2) => r2.name === name);
         const linear = realize(value);
         if (fast(linear, ctx.background) < floorOf(role) * SAFETY) return false;
-        const hasOn = generated.some((r) => r.kind === "on" && r.pair === name);
+        const hasOn = generated.some((r2) => r2.kind === "on" && r2.pair === name);
         return !hasOn || pickOn([{ css: "", linear, contrast: 0 }], onFloor(name)).passes;
       },
       lightnessStep: step
     }
   );
   for (const name of result.changed) {
-    const role = feedbackRoles.find((r) => r.name === name);
+    const role = feedbackRoles.find((r2) => r2.name === name);
     const linear = realize(result.colors[name]);
     const css = outputColorCss(linear, ctx.output);
     const contrast2 = measure(css, ctx.backgroundCss);
@@ -4856,39 +5920,51 @@ function pickOnColors(generated, tools, painted) {
     const minimum = floorOf(role);
     const pick = pickOn(surfaces.map((name) => swatches[name]), minimum);
     const measured = Math.min(...surfaces.map((name) => measure(pick.option.css, swatches[name].css)));
-    values[role.name] = { ...colorValue(pick.option.css, measured, minimum), minimum: round(minimum, 4), against: role.pair };
+    values[role.name] = { ...colorValue(pick.option.css, measured, minimum), minimum: round2(minimum, 4), against: role.pair };
     if (measured + 1e-6 < minimum) missed.push({ role: role.name, target: minimum, contrast: measured });
   }
 }
 function generateRoles(roles, ctx) {
   const tools = roleTools(roles, ctx);
-  const { max, scale, floorOf, statesOf, onFloor, gen, pickOn } = tools;
-  const generated = roles.filter((r) => !r.ref);
+  const { max, scale, floorOf, surfaceLift, statesOf, onFloor, gen, pickOn } = tools;
+  const generated = roles.filter((r2) => !r2.ref);
   const requested = {};
   for (const role of generated) {
     if (role.base || role.kind === "on" || role.contrast === void 0) continue;
-    requested[role.name] = role.kind === "tint" ? Math.min(max, ctx.adjust(role.contrast)) : Math.min(max, Math.max(floorOf(role), ctx.adjust(role.contrast)));
+    requested[role.name] = role.kind === "tint" ? Math.min(max, ctx.adjust(role.contrast)) : Math.min(max, Math.max(floorOf(role), ctx.adjust(role.contrast) * surfaceLift(role)));
   }
   const distances = {};
   for (const [name, target] of Object.entries(requested)) distances[name] = scale.distanceFor(target);
+  for (const role of generated)
+    if (role.name in requested && role.kind !== "tint" && role.contrast !== void 0) {
+      const wanted = ctx.adjust(role.contrast);
+      if (wanted < requested[role.name]) distances[role.name] += 1e-4 * (wanted / requested[role.name]);
+    }
   const original = { ...distances };
-  const accents = generated.filter((r) => r.kind === "accent" && !r.base && r.contrast === void 0);
+  const accents = generated.filter((r2) => r2.kind === "accent" && !r2.base && r2.contrast === void 0);
+  const fillAt = (role, distance3, step2, floor = floorOf(role)) => {
+    const base = gen(role.scale, Math.max(floor, scale.contrastAt(distance3)));
+    return [base, ...statesOf(role.name).map((s) => gen(s.scale, Math.max(floor, scale.contrastAt(distance3 + (s.step ?? 0) * step2))))];
+  };
   const searchAccent = (role, candidates, step2) => {
     const brand = ctx.keyLightness(role.scale);
-    const states = statesOf(role.name);
     const minimum = onFloor(role.name);
     const floor = floorOf(role);
     let best;
     let fallback;
     for (const distance3 of candidates) {
-      const base = gen(role.scale, Math.max(floor, scale.contrastAt(distance3)));
-      const surfaces = [base, ...states.map((s) => gen(s.scale, Math.max(floor, scale.contrastAt(distance3 + (s.step ?? 0) * step2))))];
+      const surfaces = fillAt(role, distance3, step2, floor);
       const on = pickOn(surfaces, minimum);
-      const cost = Math.abs(oklchOf(base.css)[0] - brand);
-      if (on.passes && (!best || cost < best.cost)) best = { distance: distance3, cost };
+      const cost = Math.abs(oklchOf3(surfaces[0].css)[0] - brand);
+      if (on.passes && (!best || cost < best.cost)) best = { distance: distance3, cost, min: on.min };
       if (!fallback || on.min > fallback.min) fallback = { distance: distance3, min: on.min };
     }
-    return (best ?? fallback)?.distance ?? scale.distanceFor(floor);
+    return {
+      distance: (best ?? fallback)?.distance ?? scale.distanceFor(floor),
+      passes: best !== void 0,
+      cost: best?.cost ?? Infinity,
+      onContrast: (best ?? fallback)?.min ?? 0
+    };
   };
   const grid2 = (from, step2) => {
     const list2 = [];
@@ -4896,23 +5972,37 @@ function generateRoles(roles, ctx) {
     return list2.length > 0 ? list2 : [scale.maxDistance];
   };
   let step = typeof ctx.spacing === "number" ? ctx.spacing : DEFAULT_STEP;
+  const stateSteps = {};
+  const subtle = /* @__PURE__ */ new Set();
+  const subtleFloor = (LOW_CONTRAST_FLOORS[ctx.formula] ?? LOW_CONTRAST_FLOORS.wcag2).accent;
   for (const accent of accents) {
-    distances[accent.name] = searchAccent(accent, grid2(scale.distanceFor(floorOf(accent)), 5e-3), step);
+    const found = searchAccent(accent, grid2(scale.distanceFor(floorOf(accent)), 5e-3), step);
+    distances[accent.name] = found.distance;
+    if (ctx.lowContrast && ctx.adjust(found.onContrast) < ROLE_FLOORS[ctx.formula].on) {
+      subtle.add(accent.name);
+      distances[accent.name] = scale.distanceFor(subtleFloor);
+    }
     original[accent.name] = distances[accent.name];
-    requested[accent.name] = Math.max(floorOf(accent), scale.contrastAt(distances[accent.name]));
+    requested[accent.name] = subtle.has(accent.name) ? subtleFloor : Math.max(floorOf(accent), scale.contrastAt(distances[accent.name]));
   }
-  const spaced = generated.filter((r) => !r.base && r.kind !== "on" && r.kind !== "tint" && r.name in distances);
+  const fillFloor = (role) => subtle.has(role.base ?? role.name) ? subtleFloor : floorOf(role);
+  const spaced = generated.filter((r2) => !r2.base && r2.kind !== "on" && r2.kind !== "tint" && !subtle.has(r2.name) && r2.name in distances);
   if (ctx.spacing !== false && spaced.length > 0) {
     const result = snapToSteps(
-      spaced.map((r) => ({ id: r.name, distance: distances[r.name], floor: scale.distanceFor(floorOf(r)) })),
+      spaced.map((r2) => ({ id: r2.name, distance: distances[r2.name], floor: scale.distanceFor(floorOf(r2)) })),
       scale.maxDistance,
       typeof ctx.spacing === "number" ? ctx.spacing : void 0
     );
     step = result.step;
     Object.assign(distances, result.distances);
-    for (const accent of accents) {
+    for (const accent of accents.filter((a) => !subtle.has(a.name))) {
       const first = Math.ceil(scale.distanceFor(floorOf(accent)) / step - 1e-9) * step;
-      distances[accent.name] = searchAccent(accent, grid2(first, step), step);
+      let found = searchAccent(accent, grid2(first, step), step);
+      for (let smaller = step - 25e-4; smaller >= MIN_STATE_STEP - 1e-9; smaller -= 25e-4) {
+        const trial = searchAccent(accent, grid2(first, step), smaller);
+        if (trial.passes && trial.cost < found.cost - 0.01) [found, stateSteps[accent.name]] = [trial, smaller];
+      }
+      distances[accent.name] = found.distance;
     }
   }
   const values = {};
@@ -4921,9 +6011,9 @@ function generateRoles(roles, ctx) {
   const missed = [];
   for (const role of generated) {
     if (role.kind === "on") continue;
-    const floor = floorOf(role);
+    const floor = fillFloor(role);
     let target;
-    if (role.base) target = Math.max(floor, scale.contrastAt(distances[role.base] + (role.step ?? 0) * step));
+    if (role.base) target = Math.max(floor, scale.contrastAt(distances[role.base] + (role.step ?? 0) * (stateSteps[role.base] ?? step)));
     else if (Math.abs(distances[role.name] - original[role.name]) < 1e-9 && role.kind !== "accent") target = requested[role.name];
     else target = role.kind === "tint" ? requested[role.name] : Math.max(floor, scale.contrastAt(distances[role.name]));
     const swatch = gen(role.scale, target);
@@ -4931,16 +6021,16 @@ function generateRoles(roles, ctx) {
     values[role.name] = {
       ...colorValue(swatch.css, swatch.contrast, target),
       scale: role.scale,
-      ...role.kind !== "tint" && { minimum: round(floor, 4) }
+      ...role.kind !== "tint" && { minimum: round2(floor, 4) }
     };
     if (role.kind !== "tint" && swatch.contrast + 1e-6 < floor) missed.push({ role: role.name, target: floor, contrast: swatch.contrast });
     if (!role.base && Math.abs(target - requested[role.name]) > 5e-3 * requested[role.name])
-      adjustments.push({ role: role.name, requested: round(requested[role.name], 2), used: round(target, 2) });
+      adjustments.push({ role: role.name, requested: round2(requested[role.name], 2), used: round2(target, 2) });
   }
   const painted = { values, swatches, missed };
-  const feedback = separateFeedbackRoles(generated, ctx, tools, step, painted);
+  const feedback2 = separateFeedbackRoles(generated, ctx, tools, step, painted);
   pickOnColors(generated, tools, painted);
-  return { values, step, adjustments, missed, ...feedback && { feedback } };
+  return { values, step, adjustments, missed, ...feedback2 && { feedback: feedback2 }, ...subtle.size > 0 && { subtleFills: [...subtle] } };
 }
 
 // src/theme/generateTheme.ts
@@ -4969,13 +6059,15 @@ function engineDocument(n2, mode, output, scales) {
       colorOutput: output,
       contrastReference: "light",
       polarityCompensation: mode.polarityCompensation,
-      contrastMultiplier: mode.contrastMultiplier
+      contrastMultiplier: mode.contrastMultiplier,
+      ...n2.blend
     }
   };
   const context = polarityContext(document);
   const adjust = n2.formula === "apca" ? (value) => Math.min(MAX_APCA, value * mode.contrastMultiplier) : (value) => multiplyContrast(effectiveContrast({ value }, context), mode.contrastMultiplier);
   return { document: applyContrastMultiplier(applyPolarityCompensation(document)), adjust };
 }
+var NEAR_SURFACE = 1.5;
 function generateTheme(config) {
   const n2 = normalizeConfig(config);
   const output = { authoringGamut: n2.gamut, outputFormat: n2.format, mapOutputsToSrgb: false };
@@ -4989,7 +6081,7 @@ function generateTheme(config) {
   const warnings = [];
   const notes = [];
   const issues = [];
-  const report2 = (level, code, mode, colors, message) => {
+  const report3 = (level, code, mode, colors, message) => {
     (level === "warning" ? warnings : notes).push(message);
     issues.push({ level, code, mode, colors, message });
   };
@@ -5022,7 +6114,7 @@ function generateTheme(config) {
         } else {
           const target = document.contrasts[index].value;
           const aim = Math.min(21, target * SAFETY);
-          const generated2 = generateColors(data, background, aim).opaque;
+          const generated2 = pickGenerated(generateColors(data, background, aim, n2.blend), n2.blend);
           value = colorValue(generated2.css, generated2.measuredContrast, target);
         }
         const isEndpoint = value.oklch[1] === 0 && (value.oklch[0] >= 0.9999 || value.oklch[0] <= 1e-4);
@@ -5038,14 +6130,17 @@ function generateTheme(config) {
     const surfaceValues = {};
     let parent;
     let parentCss = backgroundCss;
+    const nearSurfaces = [];
     for (const surface of document.surfaces) {
       const linear = surfaceLinear(surface, document, parent);
       const css = outputColorCss(linear, output);
       const referenceCss = surface.base ? css : surface.reference === "base" ? backgroundCss : parentCss;
       const target = surface.contrast ?? 1;
       const value = colorValue(css, measureOutputContrast(css, referenceCss, gamut), target);
-      if (value.capped) missed.push(`surface.${surface.name} (wanted ${round(target, 2)}:1, got ${value.contrast}:1)`);
+      if (value.capped) missed.push(`surface.${surface.name} (wanted ${round2(target, 2)}:1, got ${value.contrast}:1)`);
       surfaceValues[surface.name] = value;
+      if (!surface.base && contrastRatio(luminance(linear, gamut), luminance(background, gamut)) < NEAR_SURFACE)
+        nearSurfaces.push(linear);
       parent = linear;
       parentCss = css;
     }
@@ -5066,16 +6161,27 @@ function generateTheme(config) {
         keyLightness,
         adjust,
         darkest,
-        spacing: n2.spacing
+        spacing: n2.spacing,
+        blend: n2.blend,
+        surfaces: nearSurfaces,
+        lowContrast: mode.contrastMultiplier < 1
       });
       for (const item of generated.missed) {
         missedNames.push(item.role);
         missed.push(`${item.role} (needs at least ${describeTarget(n2.formula, item.target)}, got ${describeTarget(n2.formula, item.contrast)})`);
       }
       for (const item of generated.adjustments) adjustments.push({ mode: mode.name, ...item });
+      if (generated.subtleFills)
+        report3(
+          "note",
+          "subtle-fill",
+          mode.name,
+          generated.subtleFills,
+          `In "${mode.name}" mode, ${generated.subtleFills.join(", ")} ${generated.subtleFills.length === 1 ? "uses" : "use"} a subtle fill with ${luminance(background) > 0.18 ? "dark" : "light"} text, because softening the text on the full-strength fill would make it hard to read.`
+        );
       const cvd = generated.feedback;
       if (cvd && !cvd.pass && cvd.worst)
-        report2(
+        report3(
           "warning",
           "feedback-too-similar",
           mode.name,
@@ -5098,15 +6204,15 @@ function generateTheme(config) {
         roles[name] = { ...source, ref: role.ref };
         continue;
       }
-      const minimum = Math.min(maxContrast, Math.max(role.floor, adjust(role.floor)));
-      roles[name] = { ...source, ref: role.ref, minimum: round(minimum, 4) };
+      const minimum = Math.min(maxContrast, modeMinimum(role.kind, role.floor, n2.formula, adjust, mode.contrastMultiplier < 1));
+      roles[name] = { ...source, ref: role.ref, minimum: round2(minimum, 4) };
       if (source.contrast + 1e-6 < minimum) {
         weakRefNames.add(name);
         weakRefs.push(`${name} \u2192 ${role.ref} (needs at least ${describeTarget(n2.formula, minimum)} for ${role.kind}, got ${describeTarget(n2.formula, source.contrast)})`);
       }
     }
     if (weakRefs.length > 0)
-      report2(
+      report3(
         "warning",
         "reference-below-minimum",
         mode.name,
@@ -5141,7 +6247,7 @@ function generateTheme(config) {
       }
     }
     if (hexMissed.length > 0)
-      report2(
+      report3(
         "warning",
         "hex-below-minimum",
         mode.name,
@@ -5151,7 +6257,7 @@ function generateTheme(config) {
     if (missed.length > 0) {
       const shown = missed.slice(0, 4).join("; ");
       const more = missed.length > 4 ? `; and ${missed.length - 4} more` : "";
-      report2(
+      report3(
         "warning",
         "target-missed",
         mode.name,
@@ -5160,7 +6266,7 @@ function generateTheme(config) {
       );
     }
     if (maxedOut > 0) {
-      report2(
+      report3(
         "note",
         "maxed-out",
         mode.name,
@@ -5184,21 +6290,41 @@ function generateTheme(config) {
       ...generated?.feedback && { feedback: generated.feedback }
     };
   }
+  let needs;
+  let steps = n2.outputSteps;
+  if (Object.keys(n2.needs).length > 0) {
+    const placed = placeNeeds(modes, n2.defaultMode, n2.needs, (name) => n2.roles[name]?.base, n2.formula, adjustments.filter((a) => a.mode === n2.defaultMode));
+    needs = { step: placed.step, colors: placed.colors };
+    const fix = (text) => renameInText(text, placed.rename);
+    warnings.splice(0, warnings.length, ...warnings.map(fix));
+    notes.splice(0, notes.length, ...notes.map(fix));
+    for (const issue of issues) {
+      issue.message = fix(issue.message);
+      issue.colors = issue.colors.map((c) => placed.rename.get(c)?.replace(/ \(.*$/, "") ?? c);
+    }
+    for (const item of adjustments) item.role = placed.rename.get(item.role)?.replace(/ \(.*$/, "") ?? item.role;
+    const positions = /* @__PURE__ */ new Set([...steps, ...Object.values(placed.colors).map((c) => c.position).filter((p2) => !p2.startsWith("on-"))]);
+    steps = [...positions].sort((a, b2) => Number(a) - Number(b2));
+  }
   return {
     formula: n2.formula,
     gamut,
     format: n2.format,
     defaultMode: n2.defaultMode,
-    steps: n2.outputSteps,
+    steps,
     modes,
     adjustments,
     warnings,
     notes,
-    issues
+    issues,
+    ...needs && { needs }
   };
 }
 
 // src/output/css.ts
+var block = (selector, body, indent = "") => `${indent}${selector} {
+${body}
+${indent}}`;
 function roleTarget(ref, prefix) {
   const [group, item] = ref.split(".");
   return group === "surface" ? `--${prefix}-surface-${item}` : `--${prefix}-${group}-${item}`;
@@ -5214,14 +6340,23 @@ function cssVariables(mode, prefix = "color") {
     vars[`--${prefix}-${role}`] = value.ref ? `var(${roleTarget(value.ref, prefix)})` : value.css;
   return vars;
 }
-function declarations(mode, prefix, indent, colorScheme = true) {
+function srgbFallbacks(mode, prefix = "color") {
+  const out = {};
+  const add = (name, value) => {
+    if (!new Color(value.css).inGamut("srgb")) out[name] = value.hex;
+  };
+  for (const [scale, steps] of Object.entries(mode.scales)) for (const [step, value] of Object.entries(steps)) add(`--${prefix}-${scale}-${step}`, value);
+  for (const [name, value] of Object.entries(mode.surfaces)) add(`--${prefix}-surface-${name}`, value);
+  for (const [role, value] of Object.entries(mode.roles)) if (!value.ref) add(`--${prefix}-${role}`, value);
+  return out;
+}
+function declarations(mode, prefix, indent, colorScheme = true, fallbacks = true) {
   const lines = colorScheme ? [`${indent}color-scheme: ${mode.settings.backgroundLightness < 0.5 ? "dark" : "light"};`] : [];
   for (const [name, value] of Object.entries(cssVariables(mode, prefix))) lines.push(`${indent}${name}: ${value};`);
+  const hex = fallbacks ? Object.entries(srgbFallbacks(mode, prefix)) : [];
+  if (hex.length > 0) lines.push(block("@media not (color-gamut: p3)", hex.map(([name, value]) => `${indent}  ${name}: ${value};`).join("\n"), indent));
   return lines.join("\n");
 }
-var block = (selector, body, indent = "") => `${indent}${selector} {
-${body}
-${indent}}`;
 var scheme = (mode) => mode.settings.backgroundLightness < 0.5 ? "dark" : "light";
 function contrastLevel(mode) {
   if (mode.media?.includes("prefers-contrast: more")) return "more";
@@ -5236,9 +6371,17 @@ function toCss(theme, options = {}) {
   const prefix = options.prefix ?? "color";
   const parts = [`/* Generated by chromagentic. Contrast formula: ${theme.formula}. Gamut: ${theme.gamut}. */`];
   const defaultMode = theme.modes[theme.defaultMode];
+  if (theme.needs) {
+    const lines = Object.entries(theme.needs.colors).map(([name, doc]) => ` * ${describeColor(`--${prefix}-${name}`, doc, theme.formula, (c) => `--${prefix}-${c}`)}`);
+    parts.push(`/*
+ * Color guide: what each color is for. Use them directly or map your own names to them.
+${lines.join("\n")}
+ */`);
+  }
   if (options.tailwind) {
-    parts.push(block("@theme", declarations(defaultMode, prefix, "  ", false)));
-    parts.push(block(":root", `  color-scheme: ${scheme(defaultMode)};`));
+    parts.push(block("@theme", declarations(defaultMode, prefix, "  ", false, false)));
+    const hex = Object.entries(srgbFallbacks(defaultMode, prefix)).map(([name, value]) => `    ${name}: ${value};`);
+    parts.push(block(":root", [`  color-scheme: ${scheme(defaultMode)};`, ...hex.length ? [block("@media not (color-gamut: p3)", hex.join("\n"), "  ")] : []].join("\n")));
     parts.push(block(`[data-theme="${theme.defaultMode}"]`, declarations(defaultMode, prefix, "  ")));
   } else {
     parts.push(block(`:root, [data-theme="${theme.defaultMode}"]`, declarations(defaultMode, prefix, "  ")));
@@ -5299,7 +6442,18 @@ function toDtcg(theme, modeName = theme.defaultMode) {
   const color = {};
   for (const [scale, steps] of Object.entries(mode.scales)) {
     const group = {};
-    for (const [step, value] of Object.entries(steps)) group[step] = token(value, theme);
+    for (const [step, value] of Object.entries(steps)) {
+      group[step] = token(value, theme);
+      const doc = theme.needs?.colors[`${scale}-${step}`];
+      if (doc) {
+        const usage = { ...doc };
+        delete usage.color;
+        delete usage.position;
+        const { $extensions, ...rest } = group[step];
+        $extensions.chromagentic.usage = usage;
+        group[step] = { ...rest, $description: describeColor(`${scale}-${step}`, doc, theme.formula), $extensions };
+      }
+    }
     color[scale] = group;
   }
   const surface = {};
@@ -5311,34 +6465,6 @@ function toDtcg(theme, modeName = theme.defaultMode) {
 }
 function toDtcgModes(theme) {
   return Object.fromEntries(Object.keys(theme.modes).map((name) => [name, toDtcg(theme, name)]));
-}
-
-// src/output/platform.ts
-var WIDE = "Modern browsers and design tokens support wide-gamut OKLCH, so colors keep their full range and older screens map them down automatically.";
-var P3 = "This platform is built around Display P3, so colors are limited to P3 and written as P3 red, green, and blue values.";
-var SRGB = "This technology only reliably supports sRGB, so colors are mapped into sRGB and written as hex.";
-var TABLE = {
-  web: { gamut: "rec2020", format: "oklch", reason: WIDE },
-  css: { gamut: "rec2020", format: "oklch", reason: WIDE },
-  tailwind: { gamut: "rec2020", format: "oklch", reason: WIDE },
-  dtcg: { gamut: "rec2020", format: "oklch", reason: WIDE },
-  ios: { gamut: "display-p3", format: "rgb", reason: P3 },
-  swiftui: { gamut: "display-p3", format: "rgb", reason: P3 },
-  uikit: { gamut: "display-p3", format: "rgb", reason: P3 },
-  macos: { gamut: "display-p3", format: "rgb", reason: P3 },
-  visionos: { gamut: "display-p3", format: "rgb", reason: P3 },
-  android: { gamut: "display-p3", format: "rgb", reason: P3 },
-  compose: { gamut: "display-p3", format: "rgb", reason: P3 },
-  flutter: { gamut: "srgb", format: "hex", reason: SRGB },
-  "react-native": { gamut: "srgb", format: "hex", reason: SRGB },
-  email: { gamut: "srgb", format: "hex", reason: SRGB },
-  legacy: { gamut: "srgb", format: "hex", reason: SRGB }
-};
-var PLATFORMS = Object.keys(TABLE);
-function platformOutput(platform) {
-  const entry = TABLE[platform];
-  if (!entry) throw new Error(`Unknown platform "${platform}". Choose one of: ${PLATFORMS.join(", ")}.`);
-  return { ...entry };
 }
 
 // src/describe/words.ts
@@ -5456,7 +6582,7 @@ function wordsFor(l, c, h) {
     temperature: [temperature]
   };
 }
-function describeColor(color) {
+function describeColor2(color) {
   const [l, c, h] = new Color(color).toGamut({ space: "srgb", method: "css" }).to("oklch").coords.map((v) => Number(v) || 0);
   return wordsFor(l, c, h);
 }
@@ -5469,14 +6595,14 @@ function colorGrid() {
       for (let h = 0; h < 360; h += 15) {
         const color = new Color("oklch", [l, c, h]);
         if (!color.inGamut("srgb")) continue;
-        const css = `oklch(${round(l * 100, 2)}% ${round(c, 3)} ${h})`;
+        const css = `oklch(${round2(l * 100, 2)}% ${round2(c, 3)} ${h})`;
         const d2 = wordsFor(l, c, h);
         const words = (items) => new Set(items.flatMap(tokens));
-        const lab = color.to("oklab").coords.map(Number);
+        const lab2 = color.to("oklab").coords.map(Number);
         grid.push({
           css,
-          oklch: [round(l, 4), round(c, 4), h],
-          lab,
+          oklch: [round2(l, 4), round2(c, 4), h],
+          lab: lab2,
           categories: [
             { weight: 1, tokens: words(d2.words.slice(0, 3)) },
             { weight: 3, tokens: words(d2.words) },
@@ -5557,18 +6683,6 @@ function suggestColors(prompt, options = {}) {
   };
 }
 
-// src/math/contrast.ts
-function linearSrgb(color) {
-  const coords = new Color(color).to("srgb-linear").coords.map((value) => Number(value) || 0);
-  return [coords[0], coords[1], coords[2]];
-}
-function wcagContrast(first, second) {
-  return contrastRatio(luminance(linearSrgb(first)), luminance(linearSrgb(second)));
-}
-function contrast(foreground, background, formula = "wcag2") {
-  return formula === "apca" ? Math.abs(apcaContrast(foreground, background)) : wcagContrast(foreground, background);
-}
-
 // src/theme/feedbackColors.ts
 function feedbackColors(brand, options = {}) {
   const theme = generateTheme({ ...options, colors: { brand }, status: true, roles: { accent: null } });
@@ -5584,6 +6698,287 @@ function feedbackColors(brand, options = {}) {
   return { modes, warnings: theme.warnings, issues: theme.issues };
 }
 
+// src/analyze/convert.ts
+var VISIBLE_DRIFT = 2;
+var DARK_BACKGROUND = 0.15;
+var lab = (css) => labOfLinear(new Color(css).to("srgb-linear").coords.map((v) => Number(v) || 0));
+function convertTheme(input) {
+  const formula = input.formula ?? "wcag2";
+  const { name: fromName, ...fromMode } = input.from ?? {};
+  if (!fromName) throw new AnalyzeError('"from" needs a name, such as "light".');
+  const to2 = typeof input.to === "string" ? { name: input.to } : input.to;
+  if (!to2?.name) throw new AnalyzeError('"to" needs a mode name, such as "dark".');
+  if (to2.name === fromName) throw new AnalyzeError(`The new mode needs a different name than "${fromName}".`);
+  const analysis = analyzeColors({ modes: { [fromName]: fromMode }, formula });
+  const analyzed = analysis.modes[fromName];
+  const built = settingsFromMode(analyzed, fromName, formula);
+  const { name: toName2, ...toSettings } = to2;
+  const fromIsLight = analyzed.background.oklch[0] >= 0.5;
+  built.config.modes[toName2] = { backgroundLightness: fromIsLight ? DARK_BACKGROUND : 1, ...toSettings };
+  const theme = generateTheme(built.config);
+  const roles = theme.modes[fromName].roles;
+  const drift = analyzed.colors.filter((c) => built.roleNames[c.name] && roles[built.roleNames[c.name]]).map((c) => {
+    const generated = roles[built.roleNames[c.name]].hex;
+    return { name: c.name, original: c.color, generated, deltaE: Number(deltaE2000(lab(c.color), lab(generated)).toFixed(2)) };
+  });
+  const onColors = {};
+  for (const [mode, generated] of Object.entries(theme.modes)) {
+    onColors[mode] = {};
+    for (const c of analyzed.colors) {
+      const pairRole = built.roleNames[c.on];
+      if (c.on === "background" || !pairRole || !generated.roles[pairRole]) continue;
+      const under = generated.roles[pairRole].hex;
+      const floor = ROLE_FLOORS[formula].on;
+      const candidates = [c.color, "#ffffff", "#000000", generated.background.hex].map((color) => ({ color, contrast: Number(contrast(color, under, formula).toFixed(2)), change: deltaE2000(lab(c.color), lab(color)) }));
+      const passing = candidates.filter((x) => x.contrast >= floor).sort((a, b2) => a.change - b2.change);
+      const pick = passing[0] ?? candidates.sort((a, b2) => b2.contrast - a.contrast)[0];
+      onColors[mode][c.name] = { color: pick.color, on: pairRole, contrast: pick.contrast, passes: pick.contrast >= floor };
+    }
+  }
+  return {
+    config: built.config,
+    onColors,
+    roleNames: built.roleNames,
+    skipped: built.skipped,
+    drift,
+    maxDrift: Math.max(0, ...drift.map((d2) => d2.deltaE)),
+    findings: analysis.findings,
+    theme
+  };
+}
+
+// src/core/operations.ts
+var OperationError = class extends Error {
+};
+var FORMATS2 = ["css", "tailwind", "dtcg", "json"];
+var toIssue = ({ level, code, mode, colors, message }) => ({ level, code, mode, colors, message });
+function readColors(fn) {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof OperationError) throw error;
+    throw new OperationError(`That doesn't look like a CSS color. ${error.message}`);
+  }
+}
+function parseFormula(value = "wcag2") {
+  if (value !== "wcag2" && value !== "apca") throw new OperationError(`--formula must be wcag2 or apca (got "${value}").`);
+  return value;
+}
+function themeIssues(theme, strict) {
+  const issues = theme.issues.map(toIssue);
+  const moved = /* @__PURE__ */ new Map();
+  for (const a of theme.adjustments) moved.set(a.role, [...moved.get(a.role) ?? [], `${a.mode} ${a.requested}\u2192${a.used}`]);
+  if (moved.size > 0)
+    issues.push({
+      level: "note",
+      code: "targets-moved",
+      message: `To keep contrast steps even, these targets moved: ${[...moved].map(([role, list2]) => `${role} (${list2.join(", ")})`).join("; ")}.`
+    });
+  const count = theme.warnings.length;
+  return { issues, ...strict && count > 0 && { failed: `Failed --strict: ${count} warning${count === 1 ? "" : "s"} above.` } };
+}
+function withPlatform(config, platform, issues) {
+  if (!platform) return config;
+  if (!PLATFORMS.includes(platform))
+    throw new OperationError(`Unknown platform "${platform}". Choose one of: ${PLATFORMS.join(", ")}.`);
+  const { gamut, format } = platformOutput(platform);
+  const chosen = { gamut, format };
+  const replaced = ["gamut", "format"].filter((key2) => config.output?.[key2] !== void 0 && config.output[key2] !== chosen[key2]);
+  if (replaced.length > 0)
+    issues.push({
+      level: "note",
+      code: "platform-override",
+      message: `--platform ${platform} replaces ${replaced.map((key2) => `output.${key2} "${config.output[key2]}"`).join(" and ")} from the settings file with gamut "${gamut}" and format "${format}".`
+    });
+  return { ...config, output: { ...config.output, gamut, format } };
+}
+function generateSystem(input) {
+  const format = input.format ?? "css";
+  if (!FORMATS2.includes(format)) throw new OperationError(`--format must be css, tailwind, dtcg, or json (got "${format}").`);
+  const issues = [];
+  const config = withPlatform(input.config, input.platform, issues);
+  const theme = generateTheme(config);
+  const reported = themeIssues(theme, input.strict ?? false);
+  issues.push(...reported.issues);
+  const output = format === "dtcg" ? { format, documents: toDtcgModes(theme) } : format === "json" ? { format, theme: { engineVersion: input.engineVersion, ...theme } } : { format, text: toCss(theme, { tailwind: format === "tailwind" }) };
+  return { output, issues, failed: reported.failed, theme };
+}
+function validateSystem(input) {
+  const theme = generateTheme(input.config);
+  const { issues, failed } = themeIssues(theme, input.strict ?? false);
+  const output = {
+    modes: Object.keys(theme.modes),
+    roles: Object.keys(theme.modes[theme.defaultMode].roles),
+    warnings: theme.warnings.length
+  };
+  return { output, issues, failed };
+}
+function suggest(input) {
+  if (!input.words.trim()) throw new OperationError('Give some words, for example: chromagentic suggest "calm and earthy"');
+  if (input.count !== void 0 && !(input.count >= 1)) throw new OperationError("--count must be a number of 1 or more.");
+  const output = suggestColors(input.words, { count: input.count });
+  const issues = output.colors.length === 0 ? [{ level: "note", code: "no-match", message: "No colors matched those words. Try more common descriptive words such as bright, calm, warm, or elegant." }] : [];
+  return { output, issues };
+}
+function describe(input) {
+  return { output: readColors(() => describeColor2(input.color)), issues: [] };
+}
+function measureContrast(input) {
+  const formula = parseFormula(input.formula);
+  const under = input.over ?? "#ffffff";
+  const value = readColors(() => contrast(input.text, input.background, formula, under));
+  const rounded = formula === "apca" ? Number(value.toFixed(1)) : Math.floor(value * 100) / 100;
+  const background = flatten(input.background, under);
+  const seen = { text: flatten(input.text, background), background };
+  const translucent = seen.text !== input.text || seen.background !== input.background;
+  const text = `${formula === "apca" ? `Lc ${rounded.toFixed(1)}` : `${rounded.toFixed(2)}:1`}${translucent ? ` (measured as ${seen.text} on ${seen.background})` : ""}`;
+  return { output: { formula, contrast: rounded, text, ...translucent && { seen } }, issues: [] };
+}
+function feedback(input) {
+  const formula = parseFormula(input.formula);
+  const result = readColors(() => feedbackColors(input.brand, { formula }));
+  return { output: result.modes, issues: result.issues.map(toIssue) };
+}
+function cvdCheck(input) {
+  if (Object.keys(input.colors).length < 2)
+    throw new OperationError("Give two or more colors, for example: chromagentic check-cvd error=#d32f2f success=#2e7d32");
+  const required = input.min ?? MIN_FEEDBACK_DELTA_E;
+  if (!(required > 0)) throw new OperationError("--min must be a number above 0.");
+  const output = readColors(() => checkCvd(input.colors, required));
+  const count = output.failing.length;
+  return {
+    output,
+    issues: [],
+    ...!output.pass && { failed: `${count} pair${count === 1 ? " is" : "s are"} too similar (needs a difference of ${required}).` }
+  };
+}
+var analyzeErrors = (fn) => {
+  try {
+    return readColors(fn);
+  } catch (error) {
+    if (error instanceof AnalyzeError) throw new OperationError(error.message);
+    throw error;
+  }
+};
+var findingIssues = (findings) => findings.map(({ level, code, mode, colors, message }) => ({ level, code, mode, colors, message }));
+function readSource(input) {
+  if (input.kind !== void 0 && input.kind !== "css" && input.kind !== "json") throw new OperationError('kind must be "css" or "json".');
+  const { modes, skipped } = analyzeErrors(() => readProjectColors(input.source, input.kind));
+  if (input.background !== void 0) for (const mode of Object.values(modes)) mode.background = input.background.replace(/^--/, "");
+  const issues = skipped.length ? [{ level: "note", code: "skipped", colors: skipped, message: `Left out ${skipped.length === 1 ? "1 variable that isn't a plain color" : `${skipped.length} variables that aren't plain colors`} (such as color-mix() or currentColor).` }] : [];
+  return { modes, issues };
+}
+function analyze(input) {
+  if (!input || typeof input !== "object") throw new OperationError('Give { "modes": {\u2026} } or { "source": "<CSS or colors JSON>" }.');
+  const read = input.source !== void 0 ? readSource(input) : { modes: input.modes, issues: [] };
+  if (!read.modes || Object.keys(read.modes).length === 0)
+    throw new OperationError('Give the colors by mode, for example: { "modes": { "light": { "colors": { "text": "#222" } } } }, or a project file as "source".');
+  const output = analyzeErrors(() => analyzeColors({ modes: read.modes, formula: parseFormula(input.formula) }));
+  return { output, issues: [...read.issues, ...findingIssues(output.findings)] };
+}
+function convert(input) {
+  if (!input || typeof input !== "object") throw new OperationError('Give { "from": { "name": "light", "colors": {\u2026} }, "to": "dark" }, or { "source": "<CSS>", "to": "dark" }.');
+  let from = input.from;
+  const readIssues = [];
+  if (input.source !== void 0) {
+    const read = readSource(input);
+    readIssues.push(...read.issues);
+    const name = typeof from === "string" ? from : Object.keys(read.modes)[0];
+    if (!read.modes[name]) throw new OperationError(`The file has no "${name}" mode. Modes found: ${Object.keys(read.modes).join(", ")}.`);
+    from = { name: name === "default" ? "light" : name, ...read.modes[name] };
+  }
+  if (typeof from === "string") throw new OperationError('"from" can be a mode name only when you give a project file as "source".');
+  const { theme, findings, ...rest } = analyzeErrors(() => convertTheme({ ...input, from, formula: parseFormula(input.formula) }));
+  const issues = [...readIssues, ...findingIssues(findings), ...themeIssues(theme, false).issues];
+  if (rest.maxDrift > VISIBLE_DRIFT)
+    issues.push({
+      level: "warning",
+      code: "visible-drift",
+      colors: rest.drift.filter((d2) => d2.deltaE > VISIBLE_DRIFT).map((d2) => d2.name),
+      message: `Regenerating the original mode changes some colors visibly (up to \u0394E ${rest.maxDrift}); keep the original values for that mode.`
+    });
+  for (const [mode, colors] of Object.entries(rest.onColors))
+    for (const [name, pick] of Object.entries(colors))
+      if (!pick.passes)
+        issues.push({ level: "warning", code: "on-color", mode, colors: [name], message: `No color for ${name} meets the minimum on ${pick.on} in ${mode}.` });
+  return { output: { ...rest, css: toCss(theme) }, issues };
+}
+function checkPairs(input) {
+  if (!input || !Array.isArray(input.pairs) || input.pairs.length === 0)
+    throw new OperationError('Give pairs like { "pairs": [{ "foreground": "--text", "background": "--card", "use": "body-text" }] }.');
+  const formula = parseFormula(input.formula);
+  const read = input.source !== void 0 ? readSource(input) : { modes: {}, issues: [] };
+  const modes = Object.keys(read.modes).length ? Object.entries(read.modes).map(([name, mode]) => {
+    const colors = mode.colors;
+    const page = mode.background ?? Object.keys(colors).find((n2) => BACKGROUND.test(n2));
+    return [name, { ...page && { "": page }, ...colors }];
+  }) : [[void 0, {}]];
+  const results = [];
+  input.pairs.forEach((pair, i) => {
+    if (!pair || typeof pair.foreground !== "string" || typeof pair.background !== "string")
+      throw new OperationError(`pairs[${i}] needs a "foreground" and a "background".`);
+    const word = pair.use ?? "body-text";
+    const rule = minimumFor(word, formula);
+    if (!rule) throw new OperationError(`pairs[${i}].use "${word}" isn't a known use. Use one of: ${NEED_USES.join(", ")}.`);
+    if (pair.contrast !== void 0 && (typeof pair.contrast !== "number" || pair.contrast < 0))
+      throw new OperationError(`pairs[${i}].contrast must be a positive number.`);
+    const needs = pair.contrast ?? rule.minimum;
+    for (const [mode, colors] of modes) {
+      const lookup = (value) => colors[value.replace(/^--/, "")] ?? value;
+      const [fg, bg] = [lookup(pair.foreground), lookup(pair.background)];
+      const under = lookup(pair.over ?? colors[""] ?? "#ffffff");
+      const measured = Number(readColors(() => contrast(fg, bg, formula, under)).toFixed(2));
+      results.push({ foreground: pair.foreground, background: pair.background, use: rule.label, ...mode !== void 0 && { mode }, contrast: measured, needs, passes: measured + 1e-9 >= needs, safeFor: safeFor(measured, formula) });
+    }
+  });
+  const failing = results.filter((r2) => !r2.passes);
+  const issues = [
+    ...read.issues,
+    ...failing.map((r2) => ({
+      level: "warning",
+      code: "pair-too-low",
+      ...r2.mode !== void 0 && { mode: r2.mode },
+      colors: [r2.foreground, r2.background],
+      message: `${r2.foreground} on ${r2.background}${r2.mode ? ` in ${r2.mode}` : ""} has ${r2.contrast}${formula === "apca" ? " Lc" : ":1"}; ${r2.use} needs ${r2.needs}${formula === "apca" ? " Lc" : ":1"}.`
+    }))
+  ];
+  return {
+    output: { formula, pairs: results },
+    issues,
+    ...failing.length > 0 && { failed: `${failing.length} pair${failing.length === 1 ? " doesn't" : "s don't"} have enough contrast.` }
+  };
+}
+var PALETTE_FORMATS = ["json", "css", "dtcg"];
+function palette(input) {
+  if (!PALETTE_KINDS.includes(input.kind)) throw new OperationError(`Give a palette kind: ${PALETTE_KINDS.join(", ")}.`);
+  const format = input.format ?? "json";
+  if (!PALETTE_FORMATS.includes(format)) throw new OperationError(`format must be one of: ${PALETTE_FORMATS.join(", ")}.`);
+  const prefix = input.prefix ?? `chart-${input.kind}`;
+  if (!/^[a-z][a-z0-9-]*$/i.test(prefix)) throw new OperationError("prefix may use only letters, numbers, and hyphens, starting with a letter.");
+  let output;
+  try {
+    output = readColors(() => generatePalette(input));
+  } catch (error) {
+    if (error instanceof PaletteError) throw new OperationError(error.message);
+    throw error;
+  }
+  const code = format === "css" ? `:root {
+${output.colors.map((c, i) => `  --${prefix}-${i + 1}: ${c.hex};`).join("\n")}
+}
+` : format === "dtcg" ? `${JSON.stringify({ [prefix]: Object.fromEntries(output.colors.map((c, i) => [String(i + 1), { $type: "color", $value: c.hex, $description: `${c.contrast}:1 against ${output.background}.` }])) }, null, 2)}
+` : void 0;
+  const issues = [
+    ...output.notes.map((message) => ({ level: "note", code: "palette-adjusted", message })),
+    ...output.warnings.map((message) => ({ level: "warning", code: "palette-check", message }))
+  ];
+  const warningCount = output.warnings.length;
+  return {
+    output: { ...output, ...code !== void 0 && { code } },
+    issues,
+    ...input.strict && warningCount > 0 && { failed: `Failed --strict: ${warningCount} warning${warningCount === 1 ? "" : "s"} above.` }
+  };
+}
+
 // src/cli/run.ts
 var EXIT = { ok: 0, input: 2, failed: 3 };
 var HELP = `chromagentic: accessible, perceptual UI color for AI agents
@@ -5596,20 +6991,44 @@ Usage:
       --platform  pick the gamut and format for a platform: ${PLATFORMS.join(", ")}
       --out       file to write; for dtcg, a folder that gets one <mode>.tokens.json per mode
       --strict    fail if there are any warnings: missed targets or minimums. Notes never fail.
+      --into      the project's own token or colors JSON file: write one copy per mode next to it (or in --out),
+                  keeping its names, nesting, and color syntax. --modes a,b writes only those modes;
+                  --syntax oklch upgrades the values to OKLCH (wide gamut) instead of keeping the file's syntax.
 
   chromagentic validate <theme.json | -> [--strict]   Check a settings file and list warnings, without printing colors
   chromagentic suggest "<words>" [--count 6]     Candidate key colors for words like "calm and earthy"
   chromagentic describe <color>                  Describe a color in plain words
-  chromagentic contrast <text> <background> [--formula wcag2|apca]   Measure contrast
+  chromagentic contrast <text> <background> [--formula wcag2|apca] [--over <color>]
+      Measure contrast. Translucent colors (alpha) are blended onto what's beneath them; --over is the color
+      under a translucent background (white by default).
   chromagentic feedback <brand> [--formula wcag2|apca]
       Error, success, warning, and info colors that match the brand, for every default mode,
       checked so each pair stays distinct for color-blind users (protan, deutan, tritan)
   chromagentic check-cvd <name=color>... [--min 11]
       Check that colors stay distinct (CIEDE2000) in typical vision and each color-blind simulation.
 
+  chromagentic palette <categorical|sequential|diverging> [--count n] [--colors a,b] [--background <color>]
+      [--min-contrast 3] [--format json|css|dtcg] [--prefix chart] [--strict]
+      Chart colors. Categorical colors stay distinct for color-blind people and reach 3:1 on the background;
+      sequential and diverging scales turn in hue as they get stronger. --colors (use the project's colors): brand
+      colors to use first (categorical), one or two colors to pass through (sequential), or the two ends (diverging).
+      Scales default to 21 colors so a chart library's own blending stays smooth; use 3-11 for stepped legends.
+  chromagentic check-pairs <pairs.json | -> [--source styles.css] [--formula wcag2|apca]
+      Check the foreground/background pairs a project uses, whatever they're called.
+      The file looks like: { "pairs": [{ "foreground": "--ink", "background": "--card", "use": "body-text" }] }
+      With --source, names are read from the project file and every mode is checked.
+  chromagentic analyze <file | -> [--background <color or name>] [--formula wcag2|apca]
+      Read existing colors and report each one's job, contrast, safe uses, and problems.
+      The file can be the project's CSS (custom properties, Tailwind @theme, dark blocks),
+      design tokens or a colors JSON object, or: { "modes": { "light": { "colors": { "--text": "#222", "--bg": "#fff" } } } }
+  chromagentic convert <file | -> [--to dark|light] [--from <mode>] [--background <color or name>] [--out theme.json]
+      Add a mode to a hand-made theme while keeping the original mode as it is.
+      The file can be the project's CSS or tokens, or: { "from": { "name": "light", "colors": { \u2026 } }, "to": "dark" }
+      --out writes the settings, ready for "chromagentic generate".
+
   Add --json to any command to get one JSON object on standard output:
       { ok, engineVersion, errors, warnings, notes, output }
-  Exit codes: 0 success, 2 bad input or settings, 3 a check failed (--strict or check-cvd).
+  Exit codes: 0 success, 2 bad input or settings, 3 a check failed (--strict, check-cvd, or check-pairs).
 
   chromagentic --help | --version
 `;
@@ -5642,8 +7061,8 @@ var Output = class {
     if (!this.json) this.io.stderr(`Note: ${item.message}
 `);
   }
-  wrote(path, message) {
-    this.files.push(path);
+  wrote(path2, message) {
+    this.files.push(path2);
     if (!this.json) this.io.stderr(message);
   }
   info(message) {
@@ -5654,36 +7073,42 @@ var Output = class {
     if (!this.json) this.io.stderr(message);
   }
 };
-var toMessage = ({ code, mode, colors, message }) => ({ code, mode, colors, message });
-async function readConfig(path, io) {
-  let text;
-  const label = path === "-" ? "standard input" : `"${path}"`;
+var report2 = (out, result) => {
+  for (const { level, ...message } of result.issues) (level === "warning" ? out.warn : out.note).call(out, message);
+  if (result.failed) out.fail(`${result.failed}
+`);
+};
+async function readText(path2, io, what) {
+  const label = path2 === "-" ? "standard input" : `"${path2}"`;
   try {
-    if (path === "-") {
+    if (path2 === "-") {
       if (!io.stdin) throw new Error();
-      text = await io.stdin();
-    } else text = await readFile(resolve(io.cwd, path), "utf8");
+      return await io.stdin();
+    }
+    return await readFile(resolve2(io.cwd, path2), "utf8");
   } catch {
-    throw new CliError(`Can't read the settings file ${label}. Check the path and try again.`);
+    throw new CliError(`Can't read the ${what} ${label}. Check the path and try again.`);
   }
+}
+async function readColorsInput(path2, io, key2) {
+  const text = await readText(path2, io, "colors file");
+  if (/^\s*\{/.test(text)) {
+    try {
+      const data = JSON.parse(text);
+      if (data && typeof data === "object" && key2 in data) return data;
+    } catch {
+    }
+  }
+  return { source: text, kind: /\.css$/i.test(path2) ? "css" : void 0 };
+}
+async function readConfig(path2, io, what = "settings file") {
+  const label = path2 === "-" ? "standard input" : `"${path2}"`;
+  const text = await readText(path2, io, what);
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new CliError(`The settings file ${label} is not valid JSON: ${error.message}`);
+    throw new CliError(`The ${what} ${label} is not valid JSON: ${error.message}`);
   }
-}
-function reportTheme(theme, out, strict) {
-  for (const issue of theme.issues) (issue.level === "warning" ? out.warn : out.note).call(out, toMessage(issue));
-  const moved = /* @__PURE__ */ new Map();
-  for (const a of theme.adjustments) moved.set(a.role, [...moved.get(a.role) ?? [], `${a.mode} ${a.requested}\u2192${a.used}`]);
-  if (moved.size > 0)
-    out.note({
-      code: "targets-moved",
-      message: `To keep contrast steps even, these targets moved: ${[...moved].map(([role, list2]) => `${role} (${list2.join(", ")})`).join("; ")}.`
-    });
-  if (strict && theme.warnings.length > 0)
-    out.fail(`Failed --strict: ${theme.warnings.length} warning${theme.warnings.length === 1 ? "" : "s"} above.
-`);
 }
 async function generate(args, io, out) {
   const { values, positionals } = parseArgs({
@@ -5693,32 +7118,23 @@ async function generate(args, io, out) {
       format: { type: "string", default: "css" },
       platform: { type: "string" },
       out: { type: "string" },
-      strict: { type: "boolean", default: false }
+      strict: { type: "boolean", default: false },
+      into: { type: "string" },
+      modes: { type: "string" },
+      syntax: { type: "string", default: "keep" }
     }
   });
   if (positionals.length !== 1) throw new CliError("Give one settings file, for example: chromagentic generate theme.json");
+  if (values.into) return generateInto(positionals[0], values, io, out);
   const format = values.format;
-  if (!["css", "tailwind", "dtcg", "json"].includes(format))
-    throw new CliError(`--format must be css, tailwind, dtcg, or json (got "${format}").`);
+  if (!FORMATS2.includes(format)) throw new CliError(`--format must be css, tailwind, dtcg, or json (got "${format}").`);
   const config = await readConfig(positionals[0], io);
-  if (values.platform) {
-    if (!PLATFORMS.includes(values.platform))
-      throw new CliError(`Unknown platform "${values.platform}". Choose one of: ${PLATFORMS.join(", ")}.`);
-    const { gamut, format: colorFormat } = platformOutput(values.platform);
-    const chosen = { gamut, format: colorFormat };
-    const replaced = ["gamut", "format"].filter((key) => config.output?.[key] !== void 0 && config.output[key] !== chosen[key]);
-    if (replaced.length > 0)
-      out.note({
-        code: "platform-override",
-        message: `--platform ${values.platform} replaces ${replaced.map((key) => `output.${key} "${config.output[key]}"`).join(" and ")} from the settings file with gamut "${gamut}" and format "${colorFormat}".`
-      });
-    config.output = { ...config.output, gamut, format: colorFormat };
-  }
-  const theme = generateTheme(config);
-  reportTheme(theme, out, values.strict);
-  const outPath = values.out ? resolve(io.cwd, values.out) : void 0;
-  if (format === "dtcg") {
-    const documents = toDtcgModes(theme);
+  const result = generateSystem({ config, format, platform: values.platform, strict: values.strict, engineVersion: io.version });
+  report2(out, result);
+  const outPath = values.out ? resolve2(io.cwd, values.out) : void 0;
+  const generated = result.output;
+  if (generated.format === "dtcg") {
+    const documents = generated.documents;
     if (outPath) {
       await mkdir(outPath, { recursive: true });
       for (const [mode, document] of Object.entries(documents)) {
@@ -5731,92 +7147,174 @@ async function generate(args, io, out) {
 `);
     } else out.data(documents);
   } else {
-    const result = format === "json" ? { engineVersion: io.version, ...theme } : toCss(theme, { tailwind: format === "tailwind" });
-    const text = typeof result === "string" ? result : `${JSON.stringify(result, null, 2)}
+    const value = generated.format === "json" ? generated.theme : generated.text;
+    const text = typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}
 `;
     if (outPath) {
       await mkdir(dirname(outPath), { recursive: true });
       await writeFile(outPath, text);
       out.wrote(outPath, `Wrote ${values.out}
 `);
-    } else out.data(result, text);
+    } else out.data(value, text);
   }
+}
+async function generateInto(settings, values, io, out) {
+  const syntax = values.syntax;
+  if (syntax !== "keep" && syntax !== "oklch") throw new CliError(`--syntax must be keep or oklch (got "${values.syntax}").`);
+  const config = await readConfig(settings, io);
+  const result = generateSystem({ config, format: "json", platform: values.platform, strict: values.strict, engineVersion: io.version });
+  report2(out, result);
+  const templatePath = resolve2(io.cwd, values.into);
+  const modes = values.modes?.split(",").map((m) => m.trim()).filter(Boolean);
+  const filled = fillTemplate(await readFile(templatePath, "utf8"), basename(templatePath), result.theme, { modes, syntax });
+  const folder = values.out ? resolve2(io.cwd, values.out) : dirname(templatePath);
+  await mkdir(folder, { recursive: true });
+  for (const file of filled.files) {
+    const path2 = join(folder, file.name);
+    await writeFile(path2, file.text);
+    out.files.push(path2);
+  }
+  if (filled.unmatched.length)
+    out.warn({ code: "unmatched-token", colors: filled.unmatched, message: `No generated color for ${filled.unmatched.join(", ")}; copied unchanged. Measure them with "chromagentic check-pairs".` });
+  out.data(
+    { files: filled.files.map((f2) => f2.name), unmatched: filled.unmatched },
+    `Wrote ${filled.files.map((f2) => f2.name).join(", ")} in the same shape as ${values.into}
+`
+  );
 }
 async function validate(args, io, out) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { strict: { type: "boolean", default: false } } });
   if (positionals.length !== 1) throw new CliError("Give one settings file, for example: chromagentic validate theme.json");
-  const theme = generateTheme(await readConfig(positionals[0], io));
-  reportTheme(theme, out, values.strict);
-  const modes = Object.keys(theme.modes);
-  const roles = Object.keys(theme.modes[theme.defaultMode].roles);
+  const result = validateSystem({ config: await readConfig(positionals[0], io), strict: values.strict });
+  report2(out, result);
+  const { modes, roles, warnings } = result.output;
   out.data(
-    { modes, roles, warnings: theme.warnings.length },
-    `The settings are valid: ${modes.length} mode${modes.length === 1 ? "" : "s"} (${modes.join(", ")}) and ${roles.length} role${roles.length === 1 ? "" : "s"}${theme.warnings.length > 0 ? `, with ${theme.warnings.length} warning${theme.warnings.length === 1 ? "" : "s"}` : ""}.
+    result.output,
+    `The settings are valid: ${modes.length} mode${modes.length === 1 ? "" : "s"} (${modes.join(", ")}) and ${roles.length} role${roles.length === 1 ? "" : "s"}${warnings > 0 ? `, with ${warnings} warning${warnings === 1 ? "" : "s"}` : ""}.
 `
   );
 }
-function suggest(args, out) {
+function suggestCommand(args, out) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { count: { type: "string" } } });
   if (positionals.length === 0) throw new CliError('Give some words, for example: chromagentic suggest "calm and earthy"');
-  const count = values.count === void 0 ? void 0 : Number(values.count);
-  if (count !== void 0 && !(count >= 1)) throw new CliError("--count must be a number of 1 or more.");
-  const result = suggestColors(positionals.join(" "), { count });
-  out.data(result);
-  if (result.colors.length === 0)
-    out.note({ code: "no-match", message: "No colors matched those words. Try more common descriptive words such as bright, calm, warm, or elegant." });
-}
-function parseColorArgs(fn) {
-  try {
-    return fn();
-  } catch (error) {
-    if (error instanceof CliError) throw error;
-    throw new CliError(`That doesn't look like a CSS color. ${error.message}`);
-  }
+  const result = suggest({ words: positionals.join(" "), count: values.count === void 0 ? void 0 : Number(values.count) });
+  out.data(result.output);
+  report2(out, result);
 }
 function describeCommand(args, out) {
   if (args.length === 0) throw new CliError("Give a color, for example: chromagentic describe #ff5a00");
-  out.data(parseColorArgs(() => describeColor(args.join(" "))));
-}
-function parseFormula(value) {
-  if (value !== "wcag2" && value !== "apca") throw new CliError(`--formula must be wcag2 or apca (got "${value}").`);
-  return value;
+  out.data(describe({ color: args.join(" ") }).output);
 }
 function contrastCommand(args, out) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { formula: { type: "string", default: "wcag2" } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { formula: { type: "string", default: "wcag2" }, over: { type: "string" } } });
   if (positionals.length !== 2) throw new CliError("Give two colors, for example: chromagentic contrast #333 #fff");
-  const formula = parseFormula(values.formula);
-  const value = parseColorArgs(() => contrast(positionals[0], positionals[1], formula));
-  const rounded = formula === "apca" ? Number(value.toFixed(1)) : Math.floor(value * 100) / 100;
-  const text = formula === "apca" ? `Lc ${rounded.toFixed(1)}` : `${rounded.toFixed(2)}:1`;
-  out.data({ formula, contrast: rounded, text }, `${text}
+  const { output } = measureContrast({ text: positionals[0], background: positionals[1], formula: values.formula, over: values.over });
+  out.data(output, `${output.text}
 `);
 }
 function feedbackCommand(args, out) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { formula: { type: "string", default: "wcag2" } } });
   if (positionals.length !== 1) throw new CliError("Give one brand color, for example: chromagentic feedback #0066ff");
-  const formula = parseFormula(values.formula);
-  const result = parseColorArgs(() => feedbackColors(positionals[0], { formula }));
-  for (const issue of result.issues) (issue.level === "warning" ? out.warn : out.note).call(out, toMessage(issue));
-  out.data(result.modes);
+  const result = feedback({ brand: positionals[0], formula: values.formula });
+  report2(out, result);
+  out.data(result.output);
+}
+function namedColors(items) {
+  const colors = {};
+  items.forEach((item, index) => {
+    const at = item.indexOf("=");
+    colors[at > 0 ? item.slice(0, at) : `color${index + 1}`] = at > 0 ? item.slice(at + 1) : item;
+  });
+  return colors;
 }
 function checkCvdCommand(args, out) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { min: { type: "string" } } });
   if (positionals.length < 2) throw new CliError("Give two or more colors, for example: chromagentic check-cvd error=#d32f2f success=#2e7d32");
-  const required = values.min === void 0 ? MIN_FEEDBACK_DELTA_E : Number(values.min);
-  if (!(required > 0)) throw new CliError("--min must be a number above 0.");
-  const colors = {};
-  positionals.forEach((item, index) => {
-    const at = item.indexOf("=");
-    colors[at > 0 ? item.slice(0, at) : `color${index + 1}`] = at > 0 ? item.slice(at + 1) : item;
+  const result = cvdCheck({ colors: namedColors(positionals), min: values.min === void 0 ? void 0 : Number(values.min) });
+  out.data(result.output);
+  report2(out, result);
+}
+function paletteCommand(args, out) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      count: { type: "string" },
+      colors: { type: "string" },
+      background: { type: "string" },
+      "min-contrast": { type: "string" },
+      format: { type: "string" },
+      prefix: { type: "string" },
+      strict: { type: "boolean" }
+    }
   });
-  const result = parseColorArgs(() => checkCvd(colors, required));
-  out.data(result);
-  if (!result.pass) out.fail(`${result.failing.length} pair${result.failing.length === 1 ? " is" : "s are"} too similar (needs a difference of ${required}).
+  if (positionals.length !== 1) throw new CliError("Give a palette kind, for example: chromagentic palette categorical --count 6");
+  const kind = positionals[0];
+  const result = palette({
+    kind,
+    count: values.count === void 0 ? kind === "categorical" ? 6 : DEFAULT_SCALE_COUNT : Number(values.count),
+    ...values.colors && { colors: values.colors.split(",").map((c) => c.trim()) },
+    ...values.background && { background: values.background },
+    ...values["min-contrast"] && { minContrast: Number(values["min-contrast"]) },
+    ...values.format && { format: values.format },
+    ...values.prefix && { prefix: values.prefix },
+    strict: values.strict
+  });
+  const { colors, code } = result.output;
+  out.data(result.output, code ?? `${colors.map((c) => `${c.hex}  ${c.contrast}:1`).join("\n")}
 `);
+  report2(out, result);
+}
+async function checkPairsCommand(args, io, out) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { source: { type: "string" }, formula: { type: "string" } } });
+  if (positionals.length !== 1) throw new CliError("Give one pairs file, for example: chromagentic check-pairs pairs.json --source src/styles.css");
+  const input = await readConfig(positionals[0], io, "pairs file");
+  const source = values.source === void 0 ? void 0 : await readText(values.source, io, "source file");
+  const result = checkPairs({
+    ...input,
+    ...source !== void 0 && { source, kind: /\.css$/i.test(values.source) ? "css" : void 0 },
+    ...values.formula && { formula: values.formula }
+  });
+  out.data(result.output);
+  report2(out, result);
+}
+async function analyzeCommand(args, io, out) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { formula: { type: "string" }, background: { type: "string" } } });
+  if (positionals.length !== 1) throw new CliError("Give one colors file, for example: chromagentic analyze src/styles.css");
+  const input = await readColorsInput(positionals[0], io, "modes");
+  const result = analyze({ ...input, ...values.background && { background: values.background }, ...values.formula && { formula: parseFormula(values.formula) } });
+  out.data(result.output);
+  report2(out, result);
+}
+async function convertCommand(args, io, out) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { to: { type: "string" }, from: { type: "string" }, background: { type: "string" }, formula: { type: "string" }, out: { type: "string" } }
+  });
+  if (positionals.length !== 1) throw new CliError("Give one colors file, for example: chromagentic convert src/styles.css --to dark");
+  const input = await readColorsInput(positionals[0], io, "from");
+  const result = convert({
+    ...input,
+    ...values.to && { to: values.to },
+    ...values.from && { from: values.from },
+    ...values.background && { background: values.background },
+    ...values.formula && { formula: parseFormula(values.formula) }
+  });
+  report2(out, result);
+  if (values.out) {
+    const outPath = resolve2(io.cwd, values.out);
+    await mkdir(dirname(outPath), { recursive: true });
+    await writeFile(outPath, `${JSON.stringify(result.output.config, null, 2)}
+`);
+    out.wrote(outPath, `Wrote the settings to ${values.out}; run "chromagentic generate ${values.out}" to get files.
+`);
+  }
+  out.data(result.output);
 }
 function inputError(error) {
   if (error instanceof ThemeConfigError) return [error.message];
-  if (error instanceof CliError) return [error.message];
+  if (error instanceof CliError || error instanceof OperationError || error instanceof IntoError) return [error.message];
   if (error instanceof TypeError && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS"))
     return [`${error.message}
 Run "chromagentic --help" for usage.`];
@@ -5836,7 +7334,7 @@ async function run(argv, io) {
         await validate(rest, io, out);
         break;
       case "suggest":
-        suggest(rest, out);
+        suggestCommand(rest, out);
         break;
       case "describe":
         describeCommand(rest, out);
@@ -5849,6 +7347,18 @@ async function run(argv, io) {
         break;
       case "check-cvd":
         checkCvdCommand(rest, out);
+        break;
+      case "palette":
+        paletteCommand(rest, out);
+        break;
+      case "check-pairs":
+        await checkPairsCommand(rest, io, out);
+        break;
+      case "analyze":
+        await analyzeCommand(rest, io, out);
+        break;
+      case "convert":
+        await convertCommand(rest, io, out);
         break;
       case "--version":
       case "-v":
@@ -5873,7 +7383,7 @@ async function run(argv, io) {
   }
   const code = errors.length > 0 ? EXIT.input : out.failure ? EXIT.failed : EXIT.ok;
   if (json) {
-    const report2 = {
+    const report3 = {
       ok: code === EXIT.ok,
       engineVersion: io.version ?? "unknown",
       errors: errors.map((message) => ({ message })),
@@ -5883,7 +7393,7 @@ async function run(argv, io) {
       ...out.files.length > 0 && { files: out.files },
       ...out.result !== void 0 && { output: out.result }
     };
-    io.stdout(`${JSON.stringify(report2, null, 2)}
+    io.stdout(`${JSON.stringify(report3, null, 2)}
 `);
   }
   return code;

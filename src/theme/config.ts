@@ -6,18 +6,21 @@ import { MAX_CHROMA } from "../math/colorMath";
 import { MAX_CONTRAST_MULTIPLIER } from "../modes/polarity";
 import { MAX_APCA } from "../math/apca";
 import type { ColorStop } from "../engineTypes";
+import type { BlendSettings } from "../scales/colorAtContrast";
 import { harmonizeFeedback } from "./feedbackHues";
 import {
   expandStates,
   inferKind,
   normalizeRoleSpec,
   pairOf,
-  ROLE_FLOORS,
   ROLE_KINDS,
+  roleFloor,
+  spreadTiers,
   type NormalizedRole,
   type RoleKind,
   type RoleSpec,
 } from "./roles";
+import { defaultNeeds, normalizeNeeds, type NeedInput, type NeedMeta } from "./needs";
 
 /** A key color, a list of key colors, or a scale definition. Colors are any CSS color string. */
 export type ColorInput =
@@ -65,6 +68,12 @@ export interface ThemeConfig {
    * a role spec like { "tier": "subtle" }, or null to remove a default role.
    */
   roles?: Record<string, string | RoleRef | RoleSpec | null>;
+  /**
+   * What each color is needed for: usage words ("body-text", "solid-fill", ...), contrast targets, or both.
+   * Only the colors these need are output, named by grid position (like "blue-600"). Used by default when
+   * neither `needs` nor `roles` is set; setting `roles` instead gives named role colors (opt-in).
+   */
+  needs?: Record<string, NeedInput[]>;
   /** Feedback colors (error, success, warning, info). true = harmonized with the brand (built-in colors with `steps`), or map each name to a color. */
   status?: Record<string, string> | boolean;
   /** Even lightness steps between roles and states. A number fixes the step (OKLCH L); false turns snapping off. */
@@ -73,6 +82,12 @@ export interface ThemeConfig {
   defaultMode?: string;
   formula?: ContrastFormula;
   polarityCompensation?: number;
+  /** "dynamic-blend" (default) blends low-contrast colors with the background; "opaque" reads each scale directly. WCAG 2 only. */
+  colorScaleType?: "dynamic-blend" | "opaque";
+  /** How far low-contrast colors start toward the light or dark end before blending with the background, 0 to 1. Default 0.23. */
+  backgroundBlend?: number;
+  /** How quickly that pull fades as contrast rises, −1 to 1. Default −1 (gone by about 3.5:1). */
+  colorSourceCurveOffset?: number;
   interpolation?: ColorScaleInterpolation;
   output?: OutputInput;
 }
@@ -97,19 +112,26 @@ export const DEFAULT_WCAG_STEPS = [
 /** APCA Lc values that match the WCAG defaults for gray on white. */
 export const DEFAULT_APCA_STEPS = [3, 7.5, 15, 27, 39, 51, 60, 67, 73, 82, 88, 93, 98, 102, 104, 105.5];
 export const DEFAULT_POLARITY = 0.1;
+export const DEFAULT_BLEND: BlendSettings = { colorScaleType: "dynamic-blend", backgroundBlend: 0.23, colorSourceCurveOffset: -1 };
 export const DEFAULT_SURFACES: Record<string, SurfaceInput> = {
   raised: { contrast: 1.1, reference: "parent" },
-  floating: { contrast: 1.6, reference: "base" },
+  floating: { contrast: 1.15, reference: "parent" },
 };
-/** Six schemes: light and dark, each at regular, high, and low contrast. */
-export const DEFAULT_MODES: Record<string, ModeInput> = {
+const sixModes = (high: number, low: number): Record<string, ModeInput> => ({
   light: { backgroundLightness: 1 },
   dark: { backgroundLightness: 0.15 },
-  "light-high-contrast": { backgroundLightness: 1, contrastMultiplier: 1.5 },
-  "dark-high-contrast": { backgroundLightness: 0.15, contrastMultiplier: 1.5 },
-  "light-low-contrast": { backgroundLightness: 1, contrastMultiplier: 0.8 },
-  "dark-low-contrast": { backgroundLightness: 0.15, contrastMultiplier: 0.8 },
-};
+  "light-high-contrast": { backgroundLightness: 1, contrastMultiplier: high },
+  "dark-high-contrast": { backgroundLightness: 0.15, contrastMultiplier: high },
+  "light-low-contrast": { backgroundLightness: 1, contrastMultiplier: low },
+  "dark-low-contrast": { backgroundLightness: 0.15, contrastMultiplier: low },
+});
+/**
+ * Six schemes: light and dark, each at regular, high, and low contrast. Regular colors sit close to the WCAG
+ * minimums, so high contrast is a big step up; low contrast may go below WCAG (it's a personal choice).
+ */
+export const DEFAULT_MODES: Record<string, ModeInput> = sixModes(2.5, 0.6);
+/** APCA Lc values scale straight up, so high contrast needs a smaller multiplier to keep text levels apart. */
+export const DEFAULT_APCA_MODES: Record<string, ModeInput> = sixModes(1.5, 0.6);
 export const DEFAULT_STATUS: Record<string, string> = {
   success: "green",
   warning: "orange",
@@ -134,7 +156,7 @@ export const FORMATS = ["oklch", "rgb", "hex", "hsl"];
 
 /** The keys allowed in each settings section. A test checks that theme.schema.json allows the same ones. */
 export const CONFIG_KEYS = {
-  top: ["$schema", "colors", "background", "steps", "surfaces", "roles", "spacing", "status", "modes", "defaultMode", "formula", "polarityCompensation", "interpolation", "output"],
+  top: ["$schema", "colors", "background", "steps", "surfaces", "roles", "needs", "spacing", "status", "modes", "defaultMode", "formula", "polarityCompensation", "colorScaleType", "backgroundBlend", "colorSourceCurveOffset", "interpolation", "output"],
   color: ["keys", "interpolation"],
   background: ["color", "lightness"],
   step: ["contrast", "opposite"],
@@ -230,6 +252,8 @@ export interface NormalizedConfig {
   steps: NormalizedStep[];
   surfaces: { name: string; contrast: number; reference: "base" | "parent"; color?: string }[];
   roles: Record<string, NormalizedRole>;
+  /** Internal roles generated for `needs`, keyed by role name. Empty when colors are output as named roles. */
+  needs: Record<string, NeedMeta>;
   modes: NormalizedMode[];
   defaultMode: string;
   /** True when `steps` was left out: only roles (and steps they reference) are output. */
@@ -238,6 +262,8 @@ export interface NormalizedConfig {
   outputSteps: string[];
   /** Lightness step for spacing: a fixed number, undefined to search, or false for none. */
   spacing: number | false | undefined;
+  /** How generated colors blend with the background. */
+  blend: BlendSettings;
 }
 
 /** Converts a CSS color to a key-color stop (chroma as a percent of 0.4). */
@@ -464,7 +490,7 @@ function normalizeSurfaces(problems: Problems, config: ThemeConfig, scales: Norm
 }
 
 function normalizeModes(problems: Problems, config: ThemeConfig) {
-  const modeInput = config.modes ?? DEFAULT_MODES;
+  const modeInput = config.modes ?? (config.formula === "apca" ? DEFAULT_APCA_MODES : DEFAULT_MODES);
   const modes: NormalizedMode[] = [];
   if (typeof modeInput !== "object" || Object.keys(modeInput).length === 0) problems.push("modes needs at least one mode.");
   const defaultMode = config.defaultMode ?? Object.keys(modeInput)[0];
@@ -505,7 +531,7 @@ interface RoleInputs {
 function defaultRoles({ roleFirst, neutral, statusRoles, steps, stepDefaults }: RoleInputs, accentScale: string | undefined) {
   const defaults: Record<string, RoleValue> = {};
   if (roleFirst) {
-    Object.assign(defaults, { text: {}, "text-subtle": {}, border: {} });
+    Object.assign(defaults, { text: {}, "text-subtle": {}, border: {}, "border-strong": {} });
     if (accentScale) Object.assign(defaults, { accent: { color: accentScale, states: ["hover", "active"] }, "text-on-accent": {} });
     for (const [role, scale] of Object.entries(statusRoles)) {
       defaults[role] = { kind: "feedback", color: scale };
@@ -545,7 +571,9 @@ function normalizeRoles(problems: Problems, config: ThemeConfig, inputs: RoleInp
     scales.find((s) => !s.builtIn && !isNeutral(s) && !statusScales.has(s.name)) ??
     scales.find((s) => !s.builtIn && !isNeutral(s))
   )?.name;
-  const merged = defaultRoles(inputs, accentScale);
+  // With no roles and no steps, colors are generated for what they're needed for, not as named roles.
+  const useNeeds = config.needs !== undefined || (inputs.roleFirst && config.roles === undefined);
+  const merged = useNeeds ? {} : defaultRoles(inputs, accentScale);
   const userRoles = config.roles ?? {};
   if (typeof userRoles !== "object" || Array.isArray(userRoles)) problems.push("roles must be an object.");
   else
@@ -584,7 +612,7 @@ function normalizeRoles(problems: Problems, config: ThemeConfig, inputs: RoleInp
       else if (group !== "surface") referencedSteps.add(item);
       // References you write are checked against their kind's minimum. On-colors, surfaces, and disabled text are exempt.
       const checked = role in userRoles && group !== "surface" && kind !== "on" && !/disabled/i.test(role);
-      normalized[role] = { name: role, kind, ref, floor: checked ? (ROLE_FLOORS[formula]?.[kind] ?? 0) : 0 };
+      normalized[role] = { name: role, kind, ref, floor: checked && ROLE_KINDS.includes(kind) ? roleFloor(role, kind, formula) : 0 };
     } else {
       const result = normalizeRoleSpec(problems, role, value, formula, scaleNames, defaultScale);
       if (result) {
@@ -593,11 +621,19 @@ function normalizeRoles(problems: Problems, config: ThemeConfig, inputs: RoleInp
       }
     }
   }
+  let needs: Record<string, NeedMeta> = {};
+  if (useNeeds) {
+    const result = normalizeNeeds(problems, config.needs ?? defaultNeeds(neutral, accentScale, [...statusScales], formula), formula, scaleNames, statusScales);
+    Object.assign(normalized, result.roles);
+    Object.assign(specs, result.specs);
+    needs = result.meta;
+  }
+  spreadTiers(normalized, specs, formula);
   const roles = expandStates(normalized, specs);
   for (const role of Object.values(roles))
     if (role.pair && (!roles[role.pair] || roles[role.pair].kind === "on" || roles[role.pair].ref))
       problems.push(`roles.${role.name} sits on "${role.pair}", which must be a generated role (not a reference or another on-color).`);
-  return { roles, referencedSteps };
+  return { roles, referencedSteps, needs };
 }
 
 /** Names must not collide in the output. */
@@ -631,6 +667,10 @@ export function normalizeConfig(config: ThemeConfig): NormalizedConfig {
   const interpolation = config.interpolation ?? "oklch";
   if (interpolation !== "oklch" && interpolation !== "rgb") problems.push(`interpolation must be "oklch" or "rgb".`);
   inRange(problems, "polarityCompensation", config.polarityCompensation, 0, 1);
+  if (config.colorScaleType !== undefined && config.colorScaleType !== "dynamic-blend" && config.colorScaleType !== "opaque")
+    problems.push(`colorScaleType must be "dynamic-blend" or "opaque".`);
+  inRange(problems, "backgroundBlend", config.backgroundBlend, 0, 1);
+  inRange(problems, "colorSourceCurveOffset", config.colorSourceCurveOffset, -1, 1);
 
   const roleFirst = config.steps === undefined;
   const scales = normalizeColors(problems, config, interpolation);
@@ -639,7 +679,7 @@ export function normalizeConfig(config: ThemeConfig): NormalizedConfig {
   const { steps, stepDefaults } = normalizeSteps(problems, config, formula);
   const surfaces = normalizeSurfaces(problems, config, scales);
   const { modes, defaultMode } = normalizeModes(problems, config);
-  const { roles, referencedSteps } = normalizeRoles(problems, config, {
+  const { roles, referencedSteps, needs } = normalizeRoles(problems, config, {
     formula,
     roleFirst,
     scales,
@@ -663,10 +703,16 @@ export function normalizeConfig(config: ThemeConfig): NormalizedConfig {
     steps,
     surfaces,
     roles,
+    needs,
     modes,
     defaultMode,
     roleFirst,
     outputSteps: roleFirst ? steps.map((s) => s.name).filter((name) => referencedSteps.has(name)) : steps.map((s) => s.name),
     spacing: config.spacing,
+    blend: {
+      colorScaleType: config.colorScaleType ?? DEFAULT_BLEND.colorScaleType,
+      backgroundBlend: config.backgroundBlend ?? DEFAULT_BLEND.backgroundBlend,
+      colorSourceCurveOffset: config.colorSourceCurveOffset ?? DEFAULT_BLEND.colorSourceCurveOffset,
+    },
   };
 }

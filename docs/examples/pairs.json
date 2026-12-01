@@ -1,0 +1,7 @@
+{
+  "pairs": [
+    { "foreground": "--text", "background": "--card", "use": "body-text" },
+    { "foreground": "--muted", "background": "--card", "use": "body-text" },
+    { "foreground": "--accent", "background": "--bg", "use": "control-outline" }
+  ]
+}

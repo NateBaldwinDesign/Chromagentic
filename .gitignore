@@ -5,3 +5,4 @@ coverage
 evals/results/*
 !evals/results/.gitkeep
 *.tgz
+evals/.cache/

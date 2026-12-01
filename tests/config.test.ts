@@ -15,8 +15,24 @@ function problems(config: unknown) {
 }
 
 describe("normalizeConfig", () => {
-  it("starts from semantic roles, not a full value scale", () => {
+  it("starts from what colors are needed for, with no named roles", () => {
     const n = normalizeConfig({ colors: { brand: "#0066ff" } });
+    expect(n.roleFirst).toBe(true);
+    expect(n.outputSteps).toEqual([]);
+    expect(Object.keys(n.roles).every((name) => name in n.needs || n.roles[name].base! in n.needs)).toBe(true);
+    expect(Object.values(n.needs).map((m) => `${m.color}: ${m.label}`)).toEqual([
+      "gray: body text",
+      "gray: at least 4.5:1",
+      "gray: control outlines",
+      "gray: decorative borders and dividers",
+      "brand: solid fills",
+      "brand: text on solid fills",
+    ]);
+  });
+
+  it("gives named roles when you opt in with roles: {}", () => {
+    const n = normalizeConfig({ colors: { brand: "#0066ff" }, roles: {} });
+    expect(n.needs).toEqual({});
     expect(n.formula).toBe("wcag2");
     expect(n.gamut).toBe("rec2020");
     expect(n.format).toBe("oklch");
@@ -24,9 +40,10 @@ describe("normalizeConfig", () => {
     expect(n.roleFirst).toBe(true);
     expect(n.outputSteps).toEqual([]);
     expect(n.scales.map((s) => s.name)).toEqual(["brand", "gray"]);
-    expect(Object.keys(n.roles)).toEqual(["text", "text-subtle", "border", "accent", "accent-hover", "accent-active", "text-on-accent"]);
+    expect(Object.keys(n.roles)).toEqual(["text", "text-subtle", "border", "border-strong", "accent", "accent-hover", "accent-active", "text-on-accent"]);
     expect(n.roles.text).toMatchObject({ kind: "text", tier: "strongest", floor: 4.5 });
-    expect(n.roles.border).toMatchObject({ kind: "border", floor: 3 });
+    expect(n.roles.border).toMatchObject({ kind: "divider", floor: 1, contrast: 1.6 });
+    expect(n.roles["border-strong"]).toMatchObject({ kind: "border", floor: 3 });
     expect(n.roles.accent).toMatchObject({ kind: "accent", scale: "brand", floor: 3 });
     expect(n.roles["accent-hover"]).toMatchObject({ base: "accent", step: 1 });
     expect(n.roles["text-on-accent"]).toMatchObject({ kind: "on", pair: "accent", floor: 4.5 });
@@ -41,10 +58,10 @@ describe("normalizeConfig", () => {
     expect(n.modes.map((m) => [m.name, m.backgroundLightness, m.contrastMultiplier, m.polarityCompensation])).toEqual([
       ["light", 1, 1, 0.1],
       ["dark", 0.15, 1, 0.1],
-      ["light-high-contrast", 1, 1.5, 0.1],
-      ["dark-high-contrast", 0.15, 1.5, 0.1],
-      ["light-low-contrast", 1, 0.8, 0.1],
-      ["dark-low-contrast", 0.15, 0.8, 0.1],
+      ["light-high-contrast", 1, 2.5, 0.1],
+      ["dark-high-contrast", 0.15, 2.5, 0.1],
+      ["light-low-contrast", 1, 0.6, 0.1],
+      ["dark-low-contrast", 0.15, 0.6, 0.1],
     ]);
     expect(n.defaultMode).toBe("light");
     expect(n.roles.accent.ref).toBe("brand.900");
@@ -62,7 +79,7 @@ describe("normalizeConfig", () => {
   });
 
   it("never picks a tinted background scale as the accent when another color exists", () => {
-    const n = normalizeConfig({ colors: { slate: "#4b5563", brand: "#2563eb" }, background: { color: "slate" } });
+    const n = normalizeConfig({ colors: { slate: "#4b5563", brand: "#2563eb" }, background: { color: "slate" }, roles: {} });
     expect(n.roles["accent-hover"].scale).toBe("brand");
     const only = normalizeConfig({ colors: { slate: "#4b5563" }, background: { color: "slate" }, steps: true });
     expect(only.roles.accent.ref).toMatch(/^slate\./);
@@ -110,7 +127,7 @@ describe("normalizeConfig", () => {
   });
 
   it("lets a status role use your own color", () => {
-    const n = normalizeConfig({ colors: { brand: "#0066ff" }, status: { danger: "#d00" } });
+    const n = normalizeConfig({ colors: { brand: "#0066ff" }, status: { danger: "#d00" }, roles: {} });
     expect(n.scales.find((s) => s.name === "status-danger")?.builtIn).toBe(false);
     expect(n.roles.danger).toMatchObject({ kind: "feedback", scale: "status-danger" });
     expect(n.roles["danger-background"]).toMatchObject({ kind: "tint", scale: "status-danger" });
@@ -168,7 +185,7 @@ describe("normalizeConfig", () => {
 
   it("rejects hex output with wide gamuts and name collisions", () => {
     expect(problems({ colors: { a: "red" }, output: { format: "hex" } }).join()).toMatch(/only works with output.gamut "srgb"/);
-    expect(problems({ colors: { text: "red" } }).join()).toMatch(/The name "text" is used by both/);
+    expect(problems({ colors: { text: "red" }, roles: {} }).join()).toMatch(/The name "text" is used by both/);
   });
 
   it("rejects bad surfaces", () => {

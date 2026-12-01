@@ -42,6 +42,9 @@ export interface EngineSettings {
   contrastReference?: ContrastReference;
   polarityCompensation?: number;
   contrastMultiplier?: number;
+  colorScaleType?: "dynamic-blend" | "opaque";
+  backgroundBlend?: number;
+  colorSourceCurveOffset?: number;
 }
 
 export interface ColorSystemDocument {

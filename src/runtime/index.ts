@@ -33,11 +33,28 @@ function resolveChoice(config: ThemeConfig, choice: Personalization) {
 }
 
 function themeFor(config: ThemeConfig, { lightness, multiplier }: ReturnType<typeof resolveChoice>) {
-  return generateTheme({
+  const personal = { backgroundLightness: lightness, contrastMultiplier: multiplier, media: false as const };
+  // Colors made for `needs` are named by their position in the default mode, so generate that mode too
+  // (then drop it) to keep every variable name the same as the static CSS.
+  const n = normalizeConfig(config);
+  const reference = Object.keys(n.needs).length > 0 ? n.modes.find((m) => m.name === n.defaultMode && m.name !== "personal") : undefined;
+  if (!reference) return generateTheme({ ...config, modes: { personal }, defaultMode: "personal" });
+  const { name, backgroundLightness, contrastMultiplier, polarityCompensation } = reference;
+  const theme = generateTheme({
     ...config,
-    modes: { personal: { backgroundLightness: lightness, contrastMultiplier: multiplier, media: false } },
-    defaultMode: "personal",
+    modes: { [name]: { backgroundLightness, contrastMultiplier, polarityCompensation, media: false }, personal },
+    defaultMode: name,
   });
+  delete theme.modes[name];
+  const own = (text: string) => !text.includes(`"${name}" mode`);
+  return {
+    ...theme,
+    defaultMode: "personal",
+    adjustments: theme.adjustments.filter((a) => a.mode !== name),
+    warnings: theme.warnings.filter(own),
+    notes: theme.notes.filter(own),
+    issues: theme.issues.filter((i) => i.mode !== name),
+  };
 }
 
 function variablesOf(theme: Theme, prefix?: string) {
@@ -56,7 +73,7 @@ function rootElement(target?: StyleTarget) {
 
 /**
  * Regenerates the theme's colors for one person's choices, with the same roles and variable names
- * as the static CSS. Contrast floors still hold; a lower contrast choice never drops text below 4.5:1.
+ * as the static CSS. A lower contrast choice may go below WCAG, but never below 3:1 for text.
  */
 export function personalizeTheme(config: ThemeConfig, choice: Personalization): Theme {
   return themeFor(config, resolveChoice(config, choice));

@@ -49,7 +49,7 @@ describe("edge cases", () => {
   });
 
   it("collapses to the background with a 0x multiplier", () => {
-    const theme = generateTheme({ colors: { brand: "#0265dc" }, status: false, modes: { flat: { contrastMultiplier: 0 } } });
+    const theme = generateTheme({ colors: { brand: "#0265dc" }, steps: true, status: false, modes: { flat: { contrastMultiplier: 0 } } });
     for (const value of allValues(theme)) {
       expect(value.target).toBe(1);
       expect(contrast(value.css, theme.modes.flat.background.css)).toBeLessThan(1.01);

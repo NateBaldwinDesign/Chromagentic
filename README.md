@@ -6,31 +6,23 @@
   </picture>
 </h1>
 
-Accessible, perception-based UI color for AI coding agents.
+**UI colors generated from contrast targets, not guessed hex codes.**
 
-## The problem
+Chromagentic gives AI coding agents practical color knowledge and an engine to do the math. Ask for a dark mode, a contrast fix, or chart colors; the agent generates the colors and fits them into your project.
 
-Ask an AI agent to "add a dark mode" or "make my brand color accessible" and it will usually write hex codes by hand. They often look fine, but nobody has measured them. Text can fall short of its contrast target on a raised surface, a dark mode can feel flatter than the light one, brand hues drift, and web projects get old sRGB hex instead of wide-gamut color. Agents also tend to build a full 50–900 scale for every hue when the app needs a handful of colors with clear jobs, and pick red and green error and success colors that look the same to color-blind people.
+## See the output
 
-Chromagentic is a skill that fixes this. The agent describes the colors it wants, and a color engine builds them to exact contrast targets in every mode.
+![The same interface in six generated color schemes: light and dark, each with less, regular, and more contrast. Includes input outlines, default, hover, and active buttons, and measured text contrast.](docs/gallery/generated-themes.png)
 
-## What it looks like
+Real engine output from [one settings file](docs/examples/new-app.theme.json), shown in an illustrative interface. **Chromagentic generates the colors, not the layout.** Six schemes are the default; existing projects can keep just the modes they use.
 
-Same prompt, "Add a dark mode", on a project that only had a light theme. ✓ means the color pair meets its contrast target.
+### Chart colors, too
 
-| Original light mode | New dark mode, without the skill | New dark mode, with the skill |
-|---|---|---|
-| ![Original](docs/gallery/light-to-dark-original.svg) | ![Without the skill](docs/gallery/light-to-dark-baseline.svg) | ![With the skill](docs/gallery/light-to-dark-skill.svg) |
+![Five generated categorical chart colors with contrast ratios on white, plus sequential and diverging color ramps.](docs/gallery/generated-palettes.png)
 
-More examples, including dark-to-light, button states, and mood prompts like "calm and earthy", are in the [gallery](docs/gallery/README.md).
+The categorical colors reach **3:1 on white** and pass the engine's distinctness checks in typical vision and protan, deutan, and tritan color-blind simulations. Still use labels or patterns, not color alone.
 
-## Measured improvement
-
-The evals start a real agent (GitHub Copilot CLI or Claude Code) on 17 typical requests across sample projects (plain CSS, Tailwind, design tokens, SwiftUI, Android Compose, and new apps), with and without the skill, and grade the finished project with code that's separate from the engine.
-
-The headline is a **core score**: outcomes any good answer should reach, such as contrast in every needed mode as an sRGB screen shows it, colors a screen can show, a working build, and the task's own goals (color-blind-safe feedback, visible focus rings, a new mode that keeps the original's look). The skill's own style choices, such as OKLCH syntax, are reported apart. Each difference comes with a 95% interval, so you can tell a real gain from chance.
-
-**New numbers are coming.** The 0.3.0 table scored the skill's preferred color format as part of the result, so a correct answer in hex lost points. That overstated the gap, and it's been taken down until the evals are run again with the new method. Method and how to run them: [evals/README.md](evals/README.md).
+[Try the examples](docs/examples/README.md) · [Settings reference](skills/chromagentic/references/engine.md) · [Platform guide](skills/chromagentic/references/platforms.md)
 
 ## Install
 
@@ -38,129 +30,140 @@ The headline is a **core score**: outcomes any good answer should reach, such as
 npx skills add NateBaldwinDesign/Chromagentic
 ```
 
-This works for most agents (GitHub Copilot, Claude Code, Cursor, Codex, Gemini, and others). Or use your agent's own installer:
+Works with agents that support skills, including GitHub Copilot, Claude Code, Cursor, Codex, and Gemini. The bundled engine runs offline with **Node.js 22+**.
 
-| Tool | Install | Update | Remove |
-|---|---|---|---|
-| Skills CLI (any agent) | `npx skills add NateBaldwinDesign/Chromagentic` | `npx skills update chromagentic` | `npx skills remove chromagentic` |
-| GitHub CLI | `gh skill install NateBaldwinDesign/Chromagentic chromagentic` | `gh skill update chromagentic` | Delete the `chromagentic` skill folder |
-| GitHub Copilot CLI | `copilot plugin install NateBaldwinDesign/Chromagentic` | `copilot plugin update chromagentic` | `copilot plugin uninstall chromagentic` |
-| Claude Code | `/plugin marketplace add NateBaldwinDesign/Chromagentic`, then `/plugin install chromagentic@chromagentic` | `/plugin marketplace update chromagentic` | `/plugin uninstall chromagentic` |
+Then ask:
+
+> "Add dark mode, keeping my existing colors and token names."
+>
+> "Fix the muted text contrast without redesigning the page."
+>
+> "Give this app a calm, earthy color palette."
+
+<details>
+<summary>Other installers</summary>
+
+| Agent | Install |
+|---|---|
+| GitHub Copilot CLI | `copilot plugin install NateBaldwinDesign/Chromagentic` |
+| Claude Code | `/plugin marketplace add NateBaldwinDesign/Chromagentic`, then `/plugin install chromagentic@chromagentic` |
+
+For projects with the npm package installed, `npx skills experimental_sync -y` can link the skill from `node_modules` (experimental).
+
+</details>
 
 To stay on one release, pin it: `gh skill install NateBaldwinDesign/Chromagentic chromagentic@v0.4.0-alpha.0`.
 
-If your project already lists `chromagentic` as an npm dev dependency, `npx skills experimental_sync -y` links the skill from `node_modules` (experimental).
+## What you get
 
-The skill includes its own copy of the engine (`scripts/chromagentic.mjs`), so it works offline with just Node.js 22 or newer.
+| Need | Output |
+|---|---|
+| A new app | Only the colors it needs, with contrast measurements and usage notes |
+| An existing project | Color analysis, pair checks, and new modes that keep the original close |
+| Buttons and forms | Fills, interaction states, text-on-fill colors, and control outlines |
+| Charts | Categorical, sequential, and diverging palettes |
+| Your stack | CSS variables, Tailwind v4 `@theme`, DTCG tokens, or JSON |
 
-After that, just ask your agent for color work, for example "Create a color system for this app", "Add dark mode", or "Give my app a calm, earthy feel".
+The skill keeps your project's names and theme switch. Named roles and full scales are opt-in. Personal lightness and contrast controls are optional, not added without asking.
 
-## What it does
+**Check the real pairs.** A color that works on the page background may not work on a card or button. Use `check-pairs` on the combinations your interface actually uses; contrast checks alone don't certify an accessible interface.
 
-Chromagentic gives your agent two things:
+## Use the engine directly
 
-1. **A skill**: practical color knowledge for user interfaces (perception, contrast, scales, modes, accessibility, platforms), rewritten from [Color and Contrast.com](https://colorandcontrast.com).
-2. **A color engine**: exact colors made from contrast targets, so your agent never has to guess. Every color has a known contrast in every mode.
-
-UI colors start from **semantic roles**, not a full value scale: text in up to three tiers (subtle ≈4.5:1, strong ≈7.5:1, strongest ≈12:1), borders at 3:1, an accent at 3:1 or more whose lightness follows the brand's hue, text on the accent at 4.5:1, and interaction states in small, even steps. A fuller scale is added only when the project needs it.
-
-New apps get **six schemes** (light and dark, each with low, regular, and high contrast), wired to the project's own theme switch. **Feedback colors** (error, success, warning, info) start in harmony with the brand and are adjusted until every pair stays clearly different (CIEDE2000 ΔE ≥ 11) for people with protan, deutan, and tritan color blindness. If you want people to **personalize** their colors, the agent asks first, then adds a small script that rebuilds the same roles from each person's lightness and contrast choice.
-
-Colors are measured the way people see them (OKLCH). Light, dark, high-contrast, and low-contrast modes come from a few global settings. Dark modes get extra contrast to make up for light text on dark looking weaker (polarity compensation, 10% by default). When converting an existing theme, the agent reuses its colors as key colors so the original mode keeps its look.
-
-## Generate colors yourself
-
-Write a settings file, for example `chromagentic.theme.json`:
+Save `chromagentic.theme.json`:
 
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/NateBaldwinDesign/Chromagentic/v0.4.0-alpha.0/skills/chromagentic/assets/theme.schema.json",
-  "colors": { "brand": "#0265dc" },
-  "modes": {
-    "light": { "backgroundLightness": 1 },
-    "dark": { "backgroundLightness": 0.1 }
+  "colors": { "brand": "#7c3aed" },
+  "needs": {
+    "gray": ["body-text", 4.5, "control-outline", "divider"],
+    "brand": [{ "use": "solid-fill", "states": ["hover", "active"] }]
   }
 }
 ```
 
-Then generate:
+From a checkout, generate all six schemes:
 
 ```sh
-npx chromagentic generate chromagentic.theme.json --out src/colors.css
+node skills/chromagentic/scripts/chromagentic.mjs generate chromagentic.theme.json --out colors.css --strict
 ```
 
-Useful options:
+For an installed skill, replace `skills/chromagentic` with its install path. The npm CLI is `npx chromagentic`; examples here reflect the current source, which can be ahead of published packages.
 
-- `--format css|tailwind|dtcg|json`: CSS custom properties (the default), a Tailwind v4 `@theme`, design tokens (DTCG), or all the data.
-- `--platform ios|android|web|email|…`: picks the right gamut and format for the platform (see below).
-- `--strict`: fail (exit code 3) when there are warnings, such as a contrast target that can't be reached. Notes never fail.
-- `--json`: print one JSON object with `ok`, `errors`, `warnings` (each with a `code`), `notes`, and `output`.
+`--strict` fails on warnings, such as an unreachable contrast target. Choose `--format tailwind|dtcg|json` for other exports. [Five worked examples](docs/examples/README.md) cover small fixes, existing projects, mode conversion, and palettes.
 
-Other commands:
+<details>
+<summary>Modes, platforms, and limits</summary>
 
-```sh
-npx chromagentic validate chromagentic.theme.json # check settings and list warnings, no colors printed
-npx chromagentic suggest "calm and earthy"     # candidate key colors for mood words
-npx chromagentic describe "#c8a03c"            # "bright, earthy and playful"
-npx chromagentic contrast "#767676" "#ffffff"  # 4.54
-npx chromagentic feedback "#6d28d9"            # error, success, warning, info that suit the brand
-npx chromagentic check-cvd "#d03030" "#3a9a30" # are these distinct for color-blind people?
-```
+Default modes are light (`backgroundLightness: 1`) and dark (`0.15`), each with regular (`contrastMultiplier: 1`), high (`2.5`), and low (`0.6`) contrast; with APCA, high is `1.5`. Regular colors sit close to the WCAG minimums, so high contrast is a clear step up. Low contrast is a personal choice that may go below WCAG (text 3:1, outlines 1.5:1); don't ship it as the default. In low contrast, a solid button that would get hard to read switches to a subtle fill with dark text in light mode (light text in dark mode), and the output says so. WCAG 2 is the default formula; APCA is opt-in. Dark modes get 10% polarity compensation by default (WCAG 2 only).
 
-See [`skills/chromagentic/assets/`](skills/chromagentic/assets) for more settings files, including all four kinds of mode and APCA.
-
-## Settings for each mode
-
-| Setting | What it does | Typical values |
-|---|---|---|
-| `backgroundLightness` | How light the background is | `1` light, `0.1` dark |
-| `contrastMultiplier` | Scales every contrast target | `1` normal, `1.5`–`2` high contrast, `0.7`–`0.85` low contrast |
-| `polarityCompensation` | Extra contrast on dark backgrounds (WCAG 2 only) | `0.1` (default) |
-
-Contrast can use **WCAG 2** (the default) or **APCA** (`"formula": "apca"`).
-
-## Platforms and gamut
-
-| Platform | Output |
+| `--platform` | Color values |
 |---|---|
-| Modern web CSS, Tailwind, design tokens | OKLCH, wide gamut |
-| iOS, macOS, visionOS, Android Compose | Display P3 |
-| Email, Flutter, React Native, older tech | sRGB hex |
+| `web`, `tailwind`, `dtcg` | Wide-gamut OKLCH |
+| `ios`, `macos`, `visionos`, `compose` | Display P3 |
+| `email`, `flutter`, `react-native`, `legacy` | sRGB hex |
 
-## JavaScript API
+Platform selection changes color values, not the source language. For SwiftUI or Compose, export JSON and have your agent integrate it into native color assets.
+
+Feedback colors are checked for distinctness in color-blind simulations; warnings identify failures. Always pair status colors with text or icons. Mood suggestions are English and Western-oriented starting points. Transparent colors can be measured, but aren't generated.
+
+[All settings](skills/chromagentic/references/engine.md) · [Modes and personalization](skills/chromagentic/references/themes-and-modes.md) · [Platforms](skills/chromagentic/references/platforms.md)
+
+</details>
+
+<details>
+<summary>JavaScript API and browser personalization</summary>
 
 ```js
-import { generateTheme, toCss, toDtcg, suggestColors, describeColor, contrast, checkCvd } from "chromagentic";
+import { generateTheme, toCss, toDtcg } from "chromagentic";
 
-const theme = generateTheme({ colors: { brand: "#0265dc" } });
-theme.modes.light.roles.text;   // { css, hex, oklch, contrast, target, ref }
-theme.warnings;                 // targets that couldn't be reached, in plain words
+const theme = generateTheme({ colors: { brand: "#7c3aed" } });
+const css = toCss(theme);
+const tokens = toDtcg(theme); // Default mode; toDtcgModes(theme) exports all modes.
 
-const css = toCss(theme);       // CSS custom properties for every mode
-const tokens = toDtcg(theme);   // DTCG design tokens
-
-suggestColors("bright vivid").colors; // candidate key colors
-describeColor("#c8a03c").summary;     // "bright, earthy and playful"
-contrast("#767676", "#fff");          // 4.54 (WCAG 2)
-checkCvd({ error: "#d03030", success: "#3a9a30" }).pass; // false: too close for color-blind people
+console.log(theme.needs.colors); // Contrast, safe uses, and reasoning per color.
+console.log(theme.warnings);     // Unmet targets and other problems.
 ```
 
-For personal colors in the browser, `chromagentic/runtime` rebuilds the same roles from a lightness and contrast choice and writes them as CSS variables (about 90 KB, 35 KB gzipped):
+For user-controlled lightness and contrast, keep the generated CSS as a fallback and add the optional browser runtime:
 
 ```js
-import { createPersonalizer, personalize } from "chromagentic/runtime";
-personalize(settings, { backgroundLightness: 0.15, contrast: 1.3 });
+import { createPersonalizer } from "chromagentic/runtime";
 
-// For sliders: check the settings once and reuse recent results.
 const personalizer = createPersonalizer(settings);
-slider.oninput = () => personalizer.apply({ backgroundLightness: Number(slider.value) });
+personalizer.apply({ backgroundLightness: 0.15, contrast: 1.3 });
 ```
 
-The words-to-colors data is English and written from a Western point of view. Treat it as a starting point, not a rule.
+[API reference](skills/chromagentic/references/engine.md#javascript-api-npm-package)
 
-## Not included yet
+</details>
 
-Data-visualization palettes and transparent (opacity) colors.
+<details>
+<summary>MCP server (current source)</summary>
+
+Ten MCP tools: `generate-system`, `validate-system`, `export-tokens`, `analyze-colors`, `convert-theme`, `check-pairs`, `generate-palette`, `suggest-colors`, `measure-contrast`, and `check-cvd`. The Claude Code plugin registers the server automatically. Elsewhere, run `npx -y -p chromagentic chromagentic-mcp`, or point your agent at the bundled server in a checkout:
+
+```json
+{
+  "mcpServers": {
+    "chromagentic": {
+      "command": "node",
+      "args": ["/absolute/path/to/Chromagentic/skills/chromagentic/scripts/chromagentic-mcp.mjs"]
+    }
+  }
+}
+```
+
+Copilot CLI, Claude Code, and Cursor use `mcpServers`; VS Code uses `servers`. Replace the absolute path with your checkout's path.
+
+</details>
+
+## Evidence and limitations
+
+The [first competitive benchmark](docs/BENCHMARK.md) covers four tasks, with three Copilot runs per task and setup. Chart colors and brand changes showed gains; improving existing colors and keeping token names tied. Chromagentic was slower and sometimes changed more than requested.
+
+The eval suite now has **21 scenarios**. Older gallery scores mixed color-format preferences into the headline and aren't current evidence. [Method, caveats, and rerun instructions](evals/README.md).
 
 ## Development
 
@@ -172,6 +175,8 @@ npm run lint && npm run typecheck && npm run build
 npm run eval           # agent evals (uses AI credits; see evals/README.md)
 ```
 
+The screenshots come from the current engine, not old eval runs. [Refresh the previews](docs/examples/README.md#preview-the-generated-colors).
+
 ## License and credits
 
-Apache-2.0. The color engine is adapted from the Spectrum Studio color system (Copyright Adobe, Apache-2.0). Color conversion uses [colorjs.io](https://colorjs.io) (MIT). See [NOTICE](NOTICE).
+Apache-2.0. The color engine is adapted from the Spectrum Studio color system (Copyright Adobe, Apache-2.0). Spectrum Studio's algorithm is itself adapted from [Leonardo](https://leonardocolor.io) (`@adobe/leonardo-contrast-colors`). Color conversion uses [colorjs.io](https://colorjs.io) (MIT). Much of the skill's color knowledge is adapted from [Color and Contrast.com](https://colorandcontrast.com) by Nate Baldwin. See [NOTICE](NOTICE).

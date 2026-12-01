@@ -4,8 +4,9 @@
  * Each score runs from 0 to 1 and grades runs with and without the skill the same way.
  */
 import Color from "colorjs.io";
+import { contrast } from "../../src/math/contrast";
 import { cvdFailures } from "./cvd";
-import type { CheckContext } from "./checks";
+import { gradedColors, type CheckContext } from "./checks";
 import type { ModePairs } from "./outcome";
 import { contrastRatio, FOCUSABLE, MODES, paints, readSite, resolveVar, type Pair, type Site } from "./render";
 import type { Metrics } from "./types";
@@ -182,8 +183,67 @@ export function repairScores(ctx: CheckContext): Metrics {
   return { "look-kept": kept.length / colorful.length };
 }
 
+/** Token names a project defines: CSS custom properties and DTCG token paths (groups holding a `$value`). */
+export function tokenNames(files: Map<string, string>): Set<string> {
+  const names = new Set<string>();
+  for (const [path, text] of files) {
+    if (/\.(css|scss)$/i.test(path)) for (const m of text.matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1]);
+    if (/\.json$/i.test(path) && text.includes("$value")) {
+      try {
+        const walk = (node: unknown, at: string[]) => {
+          if (!node || typeof node !== "object") return;
+          if ("$value" in node) names.add(at.join("."));
+          else for (const [k, v] of Object.entries(node)) if (!k.startsWith("$")) walk(v, [...at, k]);
+        };
+        walk(JSON.parse(text), []);
+      } catch {
+        // Not valid JSON after the agent's edits; the build score covers that.
+      }
+    }
+  }
+  return names;
+}
+
+/** Share of the project's original token names still defined: the user asked to keep their token architecture. */
+export function namesScores(ctx: CheckContext): Metrics {
+  const before = tokenNames(ctx.original);
+  if (!before.size) return { "names-kept": null };
+  const after = tokenNames(ctx.files);
+  return { "names-kept": [...before].filter((n) => after.has(n)).length / before.size };
+}
+
+/** Share of the page's colorful paints that use the new brand hue (within 25°). */
+export function brandScores(ctx: CheckContext): Metrics {
+  if (!isWeb(ctx) || !ctx.scenario.brand) return { "brand-used": null };
+  const brandHue = H(new Color(ctx.scenario.brand));
+  const colorful = [...paints(readSite(ctx.files), MODES[0]).values()].filter((p) => C(p.color) >= 0.05);
+  if (!colorful.length) return { "brand-used": 0 };
+  return {
+    "brand-used": colorful.filter((p) => {
+      const d = Math.abs(H(p.color) - brandHue) % 360;
+      return Math.min(d, 360 - d) <= 25;
+    }).length / colorful.length,
+  };
+}
+
+/**
+ * Chart tasks, graded the same for every arm: enough new colors that reach 3:1 on the chart background,
+ * scaled by the share of pairs that stay distinct (CIEDE2000 ≥ 11) in typical and color-blind vision.
+ */
+export function chartScores(ctx: CheckContext): Metrics {
+  const chart = ctx.scenario.chart;
+  if (!chart) return { chart: null };
+  const background = chart.background ?? "#ffffff";
+  const unique = new Map<string, Color>();
+  for (const { literal } of gradedColors(ctx)) unique.set(hex(literal.color), literal.color);
+  const visible = [...unique.values()].filter((c) => contrast(hex(c), background) >= 3);
+  if (visible.length < 2) return { chart: 0 };
+  const { failing, total } = cvdFailures(visible);
+  return { chart: Math.min(1, visible.length / chart.count) * (1 - failing / total) };
+}
+
 /** Outcomes the user would notice. */
-export const CORE_INTENT_KEYS = ["cvd", "personal", "switch-wired", "focus", "look-kept"];
+export const CORE_INTENT_KEYS = ["chart", "cvd", "personal", "switch-wired", "focus", "look-kept", "names-kept", "brand-used"];
 /** Choices the skill recommends, which a good answer may make differently. */
 export const ADHERENCE_INTENT_KEYS = ["no-full-scale", "text-tiers", "harmony", "asked"];
 
@@ -196,5 +256,8 @@ export function intentScores(ctx: CheckContext, found: ModePairs): Metrics {
     ...(wanted.includes("schemes") && schemeScores(ctx)),
     ...(wanted.includes("focus") && focusScores(ctx, found)),
     ...(wanted.includes("repair") && repairScores(ctx)),
+    ...(wanted.includes("names") && namesScores(ctx)),
+    ...(wanted.includes("brand") && brandScores(ctx)),
+    ...(ctx.scenario.chart && chartScores(ctx)),
   };
 }

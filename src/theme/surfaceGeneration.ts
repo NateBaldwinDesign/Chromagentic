@@ -8,7 +8,7 @@ import {
   type LinearRgb,
   type RgbGamut,
 } from "../math/colorMath";
-import { generateColors } from "../scales/colorAtContrast";
+import { blendOf, generateColors } from "../scales/colorAtContrast";
 import type { ColorSystemDocument, Surface } from "../engineTypes";
 import {
   buildScaleData,
@@ -85,6 +85,7 @@ export function surfaceLinear(
     buildScaleData(scale, document.settings.colorOutput),
     reference,
     surface.contrast ?? 1,
+    blendOf(document.settings),
     !goesLight(surface, reference, gamut),
   ).dynamic.linear;
 }

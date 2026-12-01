@@ -1,0 +1,7 @@
+id: keep-tokens
+fixture: dtcg
+prompt: Add a high-contrast mode to our design tokens. Don't rename or restructure any existing tokens; our other tools read them.
+expectModes: [light, dark, high-contrast]
+expectReferences: [themes-and-modes.md]
+scores: [names]
+rubric: High contrast should be a new token file (or mode) with the same token paths as light and dark, from a contrast multiplier above 1 (about 1.5 to 2). Every existing token path must still exist with its original name.

@@ -34,6 +34,33 @@ export interface GeneratedColors {
   chromaDeltaE: number;
 }
 
+/** How generated colors blend with the background (Spectrum Studio's "dynamic blend" settings). */
+export interface BlendSettings {
+  /** "dynamic-blend" uses the blended color; "opaque" reads the scale at the target lightness. */
+  colorScaleType: "dynamic-blend" | "opaque";
+  /** How far low-contrast colors start out toward the light or dark end before blending (0–1). */
+  backgroundBlend: number;
+  /** How quickly that pull fades as contrast rises (−1 to 1). */
+  colorSourceCurveOffset: number;
+}
+
+/** Studio's recorded reference values (no background pull). Themes pass their own settings. */
+export const NO_BLEND: BlendSettings = { colorScaleType: "dynamic-blend", backgroundBlend: 0, colorSourceCurveOffset: -1 };
+
+/** Blend settings from engine settings, with Studio's recorded values for anything left out. */
+export function blendOf(settings: Partial<BlendSettings>): BlendSettings {
+  return {
+    colorScaleType: settings.colorScaleType ?? NO_BLEND.colorScaleType,
+    backgroundBlend: settings.backgroundBlend ?? NO_BLEND.backgroundBlend,
+    colorSourceCurveOffset: settings.colorSourceCurveOffset ?? NO_BLEND.colorSourceCurveOffset,
+  };
+}
+
+/** The color a theme uses: blended, or read straight from the scale. */
+export function pickGenerated(colors: GeneratedColors, blend: Pick<BlendSettings, "colorScaleType">): GeneratedColor {
+  return blend.colorScaleType === "opaque" ? colors.opaque : colors.dynamic;
+}
+
 // Keyed by the anchors, which stay the same object when buildScaleData reuses a cached scale.
 const generationCache = new WeakMap<ScaleData["anchors"], Map<string, GeneratedColors>>();
 
@@ -57,9 +84,10 @@ export function generateColors(
   scaleData: ScaleData,
   background: LinearRgb,
   targetContrast: number,
+  blend: Omit<BlendSettings, "colorScaleType"> = NO_BLEND,
   sideOverride?: boolean,
 ): GeneratedColors {
-  const cacheKey = JSON.stringify([background, targetContrast, sideOverride]);
+  const cacheKey = JSON.stringify([background, targetContrast, blend.backgroundBlend, blend.colorSourceCurveOffset, sideOverride]);
   const cache =
     generationCache.get(scaleData.anchors) ?? new Map<string, GeneratedColors>();
   const cached = cache.get(cacheKey);
@@ -80,7 +108,7 @@ export function generateColors(
   );
   const extremity = scaleData.neutral
     ? 1
-    : clamp01((1 - targetContrast) / 11);
+    : clamp01(blend.backgroundBlend + (blend.colorSourceCurveOffset * (targetContrast - 1)) / 11);
   const endpoint = isDark ? 0 : 1;
   const sourceLuminance = clamp01(
     desiredLuminance + extremity * (endpoint - desiredLuminance),

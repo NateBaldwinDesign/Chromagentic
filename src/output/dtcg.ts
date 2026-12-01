@@ -1,5 +1,6 @@
 import Color from "../math/color";
 import type { Theme, ThemeMode, ColorValue } from "../theme/generateTheme";
+import { describeColor } from "../theme/needs";
 
 /** A Design Tokens Community Group (DTCG 2025.10) color token. */
 export interface DtcgColorToken {
@@ -41,7 +42,19 @@ export function toDtcg(theme: Theme, modeName: string = theme.defaultMode): Dtcg
   const color: DtcgGroup = {};
   for (const [scale, steps] of Object.entries(mode.scales)) {
     const group: DtcgGroup = {};
-    for (const [step, value] of Object.entries(steps)) group[step] = token(value, theme);
+    for (const [step, value] of Object.entries(steps)) {
+      group[step] = token(value, theme);
+      // Colors made for `needs` carry their usage notes, so any tool reading the tokens knows what each is for.
+      const doc = theme.needs?.colors[`${scale}-${step}`];
+      if (doc) {
+        const usage: Partial<typeof doc> = { ...doc };
+        delete usage.color;
+        delete usage.position;
+        const { $extensions, ...rest } = group[step] as DtcgColorToken;
+        ($extensions!.chromagentic as Record<string, unknown>).usage = usage;
+        group[step] = { ...rest, $description: describeColor(`${scale}-${step}`, doc, theme.formula), $extensions };
+      }
+    }
     color[scale] = group;
   }
   const surface: DtcgGroup = {};

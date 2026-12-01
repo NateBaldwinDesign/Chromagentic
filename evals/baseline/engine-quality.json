@@ -1,0 +1,47 @@
+{
+  "blue-default": {
+    "q-hierarchy": 1,
+    "q-depth": 1,
+    "q-calm": 1,
+    "q-balance": null,
+    "q-vivid": 1,
+    "q-brand": 1,
+    "quality": 1
+  },
+  "orange-roles": {
+    "q-hierarchy": 0.861,
+    "q-depth": 0.891,
+    "q-calm": 0.784,
+    "q-balance": 0.63,
+    "q-vivid": 0.96,
+    "q-brand": 0.733,
+    "quality": 0.81
+  },
+  "violet-vivid": {
+    "q-hierarchy": 0.778,
+    "q-depth": 0.904,
+    "q-calm": 0.712,
+    "q-balance": 0.845,
+    "q-vivid": 0.994,
+    "q-brand": 1,
+    "quality": 0.872
+  },
+  "green-earthy": {
+    "q-hierarchy": 0.861,
+    "q-depth": 0.88,
+    "q-calm": 0.784,
+    "q-balance": 0.611,
+    "q-vivid": 0.944,
+    "q-brand": 0.837,
+    "quality": 0.819
+  },
+  "teal-light-dark": {
+    "q-hierarchy": 0.75,
+    "q-depth": 0.833,
+    "q-calm": 0.893,
+    "q-balance": 0.968,
+    "q-vivid": 0.974,
+    "q-brand": 1,
+    "quality": 0.903
+  }
+}

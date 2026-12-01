@@ -8,6 +8,7 @@ export {
   DEFAULT_APCA_STEPS,
   DEFAULT_POLARITY,
   DEFAULT_MODES,
+  DEFAULT_APCA_MODES,
   DEFAULT_SURFACES,
   DEFAULT_STATUS,
 } from "./theme/config";
@@ -31,3 +32,8 @@ export type { CvdReport, CvdPair } from "./theme/feedbackHues";
 export { simulateCvd, deltaE2000, VISIONS } from "./math/cvd";
 export type { Vision } from "./math/cvd";
 export { cssVariables } from "./output/css";
+export { analyzeColors, guessKind, AnalyzeError } from "./analyze/analyze";
+export type { AnalyzeInput, AnalyzeModeInput, AnalyzeColorInput, AnalyzeOutput, AnalyzedColor, AnalyzedMode, Finding, FindingCode } from "./analyze/analyze";
+export { convertTheme, VISIBLE_DRIFT } from "./analyze/convert";
+export type { ConvertInput, ConvertOutput, Drift } from "./analyze/convert";
+export { generatePalette, PALETTE_KINDS, type PaletteInput, type PaletteOutput, type PaletteColor, type PaletteKind } from "./palettes/palette";

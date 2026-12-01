@@ -84,7 +84,7 @@
     },
     "roles": {
       "type": "object",
-      "description": "Semantic roles described by intent. Default: text (strongest), text-subtle, border, accent with hover and active states, and text-on-accent. A role can also point to a scale step (\"gray.1400\") or a surface (\"surface.raised\"), checked against the minimum for its kind; write { \"ref\": \"gray.200\", \"kind\": \"tint\" } for a decorative step. Use null to remove a default role.",
+      "description": "Opt-in named role colors. Leave both roles and needs out to get colors generated for what they're needed for, named by grid position. Set roles to {} for the default named roles: text (strongest), text-subtle, border (decorative), border-strong, accent with hover and active states, and text-on-accent. A role can also point to a scale step (\"gray.1400\") or a surface (\"surface.raised\"), checked against the minimum for its kind; write { \"ref\": \"gray.200\", \"kind\": \"tint\" } for a decorative step. Use null to remove a default role.",
       "additionalProperties": {
         "oneOf": [
           { "type": "null" },
@@ -95,14 +95,14 @@
             "required": ["ref"],
             "properties": {
               "ref": { "type": "string", "description": "A scale step (\"gray.200\") or surface (\"surface.raised\") to use as-is." },
-              "kind": { "enum": ["text", "icon", "border", "accent", "feedback", "tint", "on"], "description": "Sets the minimum contrast the step is checked against. Use \"tint\" for decorative colors." }
+              "kind": { "enum": ["text", "icon", "border", "divider", "accent", "feedback", "tint", "on"], "description": "Sets the minimum contrast the step is checked against. Use \"tint\" for decorative colors." }
             }
           },
           {
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "kind": { "enum": ["text", "icon", "border", "accent", "feedback", "tint", "on"], "description": "What the role is for; sets its minimum contrast. Inferred from the name." },
+              "kind": { "enum": ["text", "icon", "border", "divider", "accent", "feedback", "tint", "on"], "description": "What the role is for; sets its minimum contrast. Inferred from the name." },
               "color": { "type": "string", "description": "The color name to draw from. Default: the neutral for text and borders, the brand color for accents." },
               "contrast": { "type": "number", "minimum": 0, "description": "Preferred contrast. Accents pick the lightness closest to the brand color when this is left out." },
               "min": { "type": "number", "minimum": 0, "description": "Minimum contrast. It can raise the built-in floor (text 4.5, borders and accents 3) but never lower it." },
@@ -111,6 +111,29 @@
             }
           }
         ]
+      }
+    },
+    "needs": {
+      "type": "object",
+      "description": "What each color is needed for. Only these colors are output, named by grid position counted from the background (like blue-600; position 100 is one lightness step, reported as needs.step). Each entry is a use, a contrast target, or both. Default when neither needs nor roles is set: the neutral gets body-text, 4.5, control-outline, and divider; the brand gets solid-fill with hover and active; status colors get body-text and subtle-background.",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "oneOf": [
+            { "enum": ["body-text", "large-text", "icon", "control-outline", "focus-indicator", "divider", "solid-fill", "subtle-background"] },
+            { "$ref": "#/definitions/contrast" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "use": { "enum": ["body-text", "large-text", "icon", "control-outline", "focus-indicator", "divider", "solid-fill", "subtle-background"] },
+                "contrast": { "$ref": "#/definitions/contrast" },
+                "states": { "type": "array", "items": { "enum": ["hover", "active", "selected", "focus"] } }
+              }
+            }
+          ]
+        }
       }
     },
     "spacing": {
@@ -130,7 +153,7 @@
         "additionalProperties": false,
         "properties": {
           "backgroundLightness": { "type": "number", "minimum": 0, "maximum": 1, "description": "0 = black, 1 = white (OKLCH lightness)." },
-          "contrastMultiplier": { "type": "number", "minimum": 0, "maximum": 3, "description": "1 = unchanged, above 1 = more contrast (for example 1.5 for high contrast), below 1 = less." },
+          "contrastMultiplier": { "type": "number", "minimum": 0, "maximum": 3, "description": "1 = unchanged, above 1 = more contrast (default 2.5 for high contrast, 1.5 with APCA), below 1 = less (default 0.6; may go below WCAG, down to 3:1 for text)." },
           "polarityCompensation": { "type": "number", "minimum": 0, "maximum": 1, "description": "Extra contrast on dark backgrounds (WCAG 2 only). 0.1 = 10%." },
           "media": { "oneOf": [{ "type": "string" }, { "const": false }], "description": "CSS media query that turns the mode on, or false for none. Worked out from the mode name when left out." }
         }
@@ -139,6 +162,9 @@
     "defaultMode": { "type": "string", "description": "Mode used when nothing else applies. Default: the first mode." },
     "formula": { "enum": ["wcag2", "apca"], "description": "Contrast formula. Default \"wcag2\"." },
     "polarityCompensation": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default polarity compensation for every mode. Default 0.1 (10%)." },
+    "colorScaleType": { "enum": ["dynamic-blend", "opaque"], "description": "\"dynamic-blend\" (default) blends low-contrast colors with the background; \"opaque\" reads each scale directly. WCAG 2 only." },
+    "backgroundBlend": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far low-contrast colors start toward the light or dark end before blending with the background, 0 to 1. Default 0.23." },
+    "colorSourceCurveOffset": { "type": "number", "minimum": -1, "maximum": 1, "description": "How quickly that pull fades as contrast rises, -1 to 1. Default -1 (gone by about 3.5:1)." },
     "interpolation": { "$ref": "#/definitions/interpolation" },
     "output": {
       "type": "object",

@@ -107,7 +107,7 @@ When explaining a theme, describe these settings in plain words. For example: "D
 
 ## Six default schemes
 
-New apps should ship light and dark color schemes, each with regular (default), high, and low contrast. Chromagentic makes all six by default: `light`, `dark`, `light-high-contrast`, `dark-high-contrast`, `light-low-contrast`, and `dark-low-contrast`. Existing projects keep the modes they have unless the user asks for more.
+New apps should ship light and dark color schemes, each with regular (default), high, and low contrast. Chromagentic makes all six by default: `light`, `dark`, `light-high-contrast`, `dark-high-contrast`, `light-low-contrast`, and `dark-low-contrast`. Existing projects keep the modes they have unless the user asks for more. When asked for "a high-contrast mode" (or low-contrast), add one for each base mode the project has: a project with light and dark gets `light-high-contrast` and `dark-high-contrast`. Leave the existing modes' files unchanged.
 
 For a new app, also ask whether people should be able to choose their own lightness and contrast (see "Personal colors"). If you can't wait for the answer, finish your reply with that question.
 
@@ -116,7 +116,7 @@ The generated CSS switches them in two ways:
 - **System settings:** `prefers-color-scheme: dark`, `prefers-contrast: more`, and `prefers-contrast: less`.
 - **Attributes:** `data-theme="light"` or `"dark"` picks the theme, and `data-contrast="more"`, `"less"`, or `"normal"` picks the contrast. An attribute beats the system setting, and `normal` ignores the system contrast preference.
 
-Low-contrast modes can come out close to regular ones, because the floors (text 4.5:1, borders 3:1) stop them from going lower.
+Low-contrast modes may go below WCAG (text 3:1, outlines 1.5:1), because people choose them for themselves. Solid buttons that would get hard to read switch to a subtle fill with dark text (light text in dark mode). Never make a low-contrast mode the default.
 
 ## Matching the project's theme switch
 
@@ -148,11 +148,11 @@ The runtime is about 90 KB (about 35 KB compressed). Load it only on pages with 
 |---|---|---|
 | Light | 1 (white), or about 0.97–1 | 1 |
 | Dark | About 0.12–0.2 (default 0.15) | 1, with polarity compensation |
-| High or increased contrast | Same as light or dark | About 1.5–2 |
-| Low contrast | Same as light or dark | About 0.7–0.85 |
+| High or increased contrast | Same as light or dark | 2.5 (default; APCA 1.5) |
+| Low contrast | Same as light or dark | 0.6 (default) |
 
 - Avoid pure black for large dark surfaces. It increases glare and the irradiation illusion around light text.
 - Pure black can suit OLED screens when saving power matters.
 - A slightly off-white light background (about 0.97–0.99) can reduce glare.
-- For low contrast, check that text still meets a usable level. Treat it as a user choice, not the default.
+- Low contrast may go below WCAG, down to 3:1 for text. Treat it as a user choice, never the default.
 - Pair each mode with its media query: `prefers-color-scheme`, `prefers-contrast: more`, and `prefers-contrast: less`. Use system colors for `forced-colors: active`.

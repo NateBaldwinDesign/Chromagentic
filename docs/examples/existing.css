@@ -1,0 +1,17 @@
+:root {
+  --bg: #ffffff;
+  --card: #f4f4f5;
+  --text: #18181b;
+  --muted: #8b8b93;
+  --border: #e4e4e7;
+  --accent: #2563eb;
+}
+
+.dark {
+  --bg: #09090b;
+  --card: #1c1c20;
+  --text: #fafafa;
+  --muted: #5d5d66;
+  --border: #27272a;
+  --accent: #3b82f6;
+}

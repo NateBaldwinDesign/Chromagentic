@@ -1,5 +1,82 @@
 # Changelog
 
+## 0.4.0-alpha.1
+
+**MCP server**
+- New MCP server with ten tools: `generate-system`, `validate-system`, `export-tokens`, `analyze-colors`, `convert-theme`, `check-pairs`, `generate-palette`, `suggest-colors`, `measure-contrast`, and `check-cvd`. Each returns the same JSON as the matching command with `--json`. Run it with `npx -p chromagentic chromagentic-mcp` or, offline, `skills/chromagentic/scripts/chromagentic-mcp.mjs` (minified, 830 KB, mostly the MCP SDK). The Claude Code plugin starts it automatically.
+- The CLI and MCP server share one operations layer (`src/core/operations.ts`), so they can't drift apart.
+
+**Chart palettes**
+- New `palette` command, `generate-palette` MCP tool, and `generatePalette` API: categorical, sequential, and diverging chart colors. Categorical colors reach 3:1 on the chart background and stay apart (ΔE ≥ 11) in normal vision and protan, deutan, and tritan simulations; Sequential and diverging scales default to 21 colors (each with a 0–1 `stop`) so a chart library's own blending stays on the scale, with 3–11 for stepped legends; sequential scales turn in hue as they get stronger (toward yellow when light, blue-violet when dark, as in viridis) and step in equal visible amounts; two key colors make a scale run between project colors. Diverging ends are tested at 50% lightness for every vision, and a second end that fails (such as red against green) is turned in hue as little as needed, with a note. Output as hex, CSS variables, or DTCG. New reference `data-visualization.md`; the skill no longer says charts are out of scope.
+
+**Contrast modes** **(color output changes)**
+- Regular modes now sit closer to the WCAG minimums: in a color guide, body text aims at the "strong" level (about 9:1 on the page instead of 12:1+), secondary text and outlines stay at their minimums (4.5:1 and 3:1, lifted so they hold on cards and menus) instead of rising to the next even step, and needs that share a target share one color.
+- High contrast is a bigger step up: the default multiplier is `2.5` (was `1.5`), so main text reaches about 21:1. APCA themes default to `1.5`, because Lc values scale straight up. Feedback colors and their text may stay at 7:1 (Lc 75) in high contrast so they remain tellable apart for color-blind people.
+- Low contrast can go lower: the default multiplier is `0.6` (was `0.8`), and low-contrast modes may go below WCAG (text 3:1, outlines, icons and fills 1.5:1; APCA Lc 45 and 30), because people choose them for themselves. Color guide notes (`safeFor`, "lowest in", "never below") leave low-contrast modes out.
+- In low contrast, a solid fill (such as a button) whose text would drop below 4.5:1 switches to a subtle fill with dark text in light mode or light text in dark mode, keeping its hue. A new `subtle-fill` note names the color and mode. New export: `DEFAULT_APCA_MODES`.
+- Benchmark: low-contrast modes are graded against the low-contrast minimums.
+
+**Agent experience**
+- Each color made for `needs` gets a one-line `why` in the JSON output and MCP results: the contrast it aimed at, any move from even spacing, its minimum, and the mode where it is weakest.
+- The skill starts with "Pick a path": a light path for quick checks and small fixes (no settings file), and when to read, convert, or make chart colors. It now prefers the MCP tools when they're available.
+- Worked examples in `docs/examples/`, run by the test suite. Tests also check that the docs name every MCP tool.
+- New `generate --into <file>` (with `--modes` and `--syntax`): writes new colors into an existing stylesheet, keeping its variable names and color syntax, instead of adding a new file.
+- Skill scope rules (from the benchmark): change only colors; don't add scripts, tests, CI or extra stylesheets unless asked; a brand swap edits the brand colors in place; ask before moving a project to OKLCH or wide-gamut colors; "high contrast" means both light and dark; chart axes and gridlines stay quiet.
+
+**Benchmark graders**
+- New "Extra files" score: unrequested scripts, tests, CI files, `package.json` scripts, or a second color stylesheet.
+- The project's own color syntax (such as hex) now counts as a good format. Format is skipped when an existing project got no new colors.
+- Existing projects without a settings file skip the settings, contrast, engine-colors and modes checks instead of failing them.
+- Tailwind's built-in colors (such as `--color-gray-50`) no longer count as "used but never defined".
+
+**Translucent colors and wide-gamut fallbacks**
+- Fix: contrast ignored alpha, so 50% black on white measured 21:1. Translucent colors are now blended onto what's beneath them (white, or `--over <color>` / MCP `over`) and the result says what was measured. `check-pairs` blends translucent backgrounds onto each mode's page background, or a pair's `over` color.
+- CSS output with a wide gamut adds an `@media not (color-gamut: p3)` block in each mode with the hex values of colors outside sRGB, so sRGB screens get gamut-mapped colors instead of clipped ones. **(CSS output changes)**
+- A need color's documented contrast and safe uses now cover its hex fallback too.
+
+**Background blending (Spectrum Studio's dynamic blend)**
+- Faint colors (tints, borders, low steps below about 3.5:1) are now blended with the background by default, so they sit in the surface. Text-level colors don't change. New settings: `colorScaleType` (`"dynamic-blend"` default, or `"opaque"`), `backgroundBlend` (default `0.23`) and `colorSourceCurveOffset` (default `-1`). WCAG 2 only. **(breaking: colors change)** Set `colorScaleType: "opaque"` for the old colors.
+- Settings built from existing colors (`analyze`, `convert`) use `"opaque"` so those colors are kept.
+
+**Perceptual quality (M3)** **(breaking: colors and one role's meaning change)**
+- `border` is now a decorative divider (≈1.6:1, no minimum, WCAG 1.4.11 exempts decorative lines). New default role `border-strong` (3:1) is for input and control outlines. **Move inputs, checkboxes and other controls to `--color-border-strong`.** New role kind `divider`; names like `divider`, `separator`, `border-subtle` are guessed as dividers.
+- Text tiers never share a color: unset tiers that would land on the same target are spread apart (×1.4 WCAG, +10 Lc APCA). Before, `text-muted` matched `text-subtle`. Contrast you set yourself is untouched.
+- Links (`link`, `text-link`) get the 4.5:1 text minimum instead of the 3:1 accent minimum.
+- Text, icon and border minimums now hold on cards and menus (any surface within 1.5:1 of the page), not only on the page. The whole text ramp moves together so tiers keep their spacing. Feedback colors are not yet included (they need room for color-blind separation).
+- `floating` now sits 1.15:1 above `raised` (was 1.6:1 from the page), so surface layers step evenly.
+- Accent states can use a smaller lightness step (down to 0.035) when that keeps the accent closer to the brand, for example a light orange keeping dark text.
+
+**Existing projects**
+- New `analyze` command: reads existing colors, guesses each one's job from its name, measures contrast, and reports missed minimums, colors that look alike for color-blind people, flat hierarchy, and hue drift.
+- New `convert` command: adds a mode to a hand-made theme. It writes the settings, reports how much each original color moved (drift), and picks text for colors that sit on other colors.
+
+**Colors on demand (M4)** **(breaking: default output and names change)**
+- New `needs` setting: say what each color is for (`body-text`, `large-text`, `icon`, `control-outline`, `focus-indicator`, `divider`, `solid-fill`, `subtle-background`), a contrast number, or both, with optional states. Only those colors are output. This is now the default: without `needs`, `roles`, or `steps`, the neutral gets body text, 4.5:1, control outline and divider; the brand gets a solid fill with hover and active.
+- Colors are named by grid position from the background (`--color-gray-1300`), so a name means the same contrast in every mode. The step is reported as `needs.step`; pin `spacing` to it and names stay stable as you add needs. A solid fill also gets the text for on top (`--color-blue-on-1200`).
+- Named roles (`--color-text`, `--color-border-strong`, …) are now opt-in: set `"roles": {}` to keep the old output. **(breaking)**
+- Every color documents itself: a "Color guide" comment in CSS, and `$description` plus `$extensions.chromagentic.usage` in DTCG tokens (contrast, safe uses, what goes on it).
+- An explicit contrast in `needs` is never lowered by even spacing.
+
+**Reading existing projects**
+- `analyze` and `convert` (CLI and MCP) now read the project's files directly: CSS custom properties (`:root`, `.dark`, `[data-theme]`, `prefers-color-scheme`, Tailwind v4 `@theme`, shadcn HSL channels, `var()` references), DTCG tokens with aliases, or a plain colors object. New `--background` option; `convert` gains `--from`.
+- `analyze` reports `safeFor` for each color.
+- New `check-pairs` command and MCP tool: checks the foreground/background pairs components actually use, by color or variable name, in every mode of a project file. Exits with code 3 when a pair fails.
+
+**Measuring design quality (evals)**
+- New design-quality scores in the eval report (hierarchy, depth, calm, balance, vivid dark mode, brand across modes), kept apart from Core and Style.
+- `npm run quality` grades the engine's own output for five fixed briefs against a saved baseline (`--check` fails on a drop). `--from results/<date>` grades older saved reports.
+- `npm run review` builds a blind A/B review sheet for designers and scores the returned answers with 95% intervals.
+
+**Competitive benchmark (evals)**
+- `npm run eval -- --config baseline,leonardo,chromagentic` compares no tool, Adobe's Leonardo skill plus its MCP server (pinned versions), and Chromagentic on the same prompts and projects. `--dry-run` sets up each arm and prints the agent commands without using credits.
+- Reports show every arm side by side with 95% intervals, plus a time, cost, and effort table (tool calls, changed lines, off-topic lines). Runs that could see another arm's tool are left out.
+- New scenarios `improve-existing`, `keep-tokens`, and `adapt-brand`, with **Token names kept** and **New brand color used** scores. `npm run review -- make --versus leonardo` builds a blind review of Leonardo vs. Chromagentic.
+- First results in `docs/BENCHMARK.md` (Copilot; 36 runs).
+- Fixes:
+  - The `adapt-brand` prompt was cut off at `#` by YAML. It is now quoted, and a test checks that brand prompts keep their color.
+  - "Colors a screen can show" now skips runs that reuse existing colors, instead of scoring 0.
+  - Chart tasks get a core **Chart colors** score for every arm: at least 3:1 and color-blind distinct. Before, this was a skill-only check.
+
 ## 0.4.0
 Breaking changes are marked **(breaking)**.
 

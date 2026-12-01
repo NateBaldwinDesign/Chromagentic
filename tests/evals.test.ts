@@ -3,7 +3,7 @@ import { parse as parseYaml } from "yaml";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { generateTheme, toCss, toDtcg, platformOutput, type ThemeConfig } from "../src/index";
+import { generatePalette, generateTheme, toCss, toDtcg, platformOutput, type ThemeConfig } from "../src/index";
 import { extractColors, engineColors, matchesEngine } from "../evals/lib/colors";
 import {
   checkDescriptive,
@@ -14,13 +14,16 @@ import {
   findSettings,
   keyColors,
   runChecks,
+  projectSyntax,
   type CheckContext,
 } from "../evals/lib/checks";
 import { parseClaude, parseCopilot } from "../evals/lib/transcript";
 import { parseRubric, rubricPrompt } from "../evals/lib/rubric";
 import { bootstrapDiff, runPassed, summarize, toMarkdown, triggerSummary, writeReport } from "../evals/lib/report";
 import { agentCommand, changedFiles, prepareWorkspace, readTextFiles, SKILL_FOLDERS } from "../evals/lib/workspace";
-import { contamination, folderHash, loadFixture, loadScenarios } from "../evals/run";
+import { contamination, folderHash, loadFixture, loadScenarios, parseConfig } from "../evals/run";
+import { changedLines, extraFiles, measureEffort } from "../evals/lib/effort";
+import { leonardoMcpConfig, LEONARDO_MCP } from "../evals/lib/leonardo";
 import type { RunResult, Scenario, Transcript } from "../evals/lib/types";
 
 const settings: ThemeConfig = {
@@ -84,6 +87,12 @@ describe("transcript parsing", () => {
     expect(contamination(clean)).toBeUndefined();
     expect(contamination({ ...clean, skillsLoaded: ["chromagentic"] })).toMatch(/loaded skills/);
     expect(contamination({ ...clean, commands: ["cat ~/.copilot/skills/chromagentic/SKILL.md"] })).toMatch(/mentions/);
+    // Each tool arm must not see the other tool; the baseline sees neither.
+    const leo = { ...clean, toolArgs: ['{"path":".github/skills/leonardo-colors/SKILL.md"}'] };
+    expect(contamination(leo)).toMatch(/leonardo/);
+    expect(contamination(leo, "leonardo")).toBeUndefined();
+    expect(contamination(leo, "skill")).toMatch(/leonardo/);
+    expect(contamination({ ...clean, skillsLoaded: ["chromagentic"] }, "leonardo")).toMatch(/chromagentic/);
   });
 });
 
@@ -138,8 +147,13 @@ describe("code-graded checks", () => {
   });
 
   it("fails hand-written colors and a missing engine call", () => {
-    const results = byName(runChecks(context({ "styles.css": ":root { --text: #101010; --brand: #ff00aa; }" }, { transcript: { commands: [], toolArgs: [], finalMessage: "" } })));
+    const results = byName(runChecks(context({ "styles.css": ":root { --text: #101010; --brand: #ff00aa; }" }, { transcript: { commands: [], toolArgs: [], finalMessage: "" }, original: new Map() })));
     expect(results).toMatchObject({ "used-engine": "fail", "settings-file": "fail", "engine-colors": "fail" });
+  });
+
+  it("doesn't require a settings file when changing an existing project", () => {
+    const results = byName(runChecks(context({ "styles.css": ":root { --text: #101010; }" })));
+    expect(results).toMatchObject({ "settings-file": "skip", contrast: "skip", "engine-colors": "skip", modes: "skip" });
   });
 
   it("counts the bundled engine script in the skill folder", () => {
@@ -162,9 +176,15 @@ describe("code-graded checks", () => {
 
   it("fails sRGB hex output for a web project", () => {
     const hexCss = toCss(generateTheme({ ...settings, output: { gamut: "srgb", format: "hex" } }));
-    const results = byName(runChecks(context({ ...goodProject, "colors.css": hexCss })));
+    const results = byName(runChecks(context({ ...goodProject, "colors.css": hexCss }, { original: new Map() })));
     expect(results["engine-colors"]).toBe("pass");
     expect(results.format).toBe("fail");
+  });
+
+  it("accepts hex when the existing project already uses hex", () => {
+    const hexCss = toCss(generateTheme({ ...settings, output: { gamut: "srgb", format: "hex" } }));
+    expect(byName(runChecks(context({ ...goodProject, "colors.css": hexCss }))).format).toBe("pass");
+    expect(projectSyntax(new Map([["a.css", "a { color: #fff; b: #000; c: oklch(50% 0.1 250); }"]]))).toBe("hex");
   });
 
   it("ignores colors that were already in the project", () => {
@@ -210,6 +230,8 @@ describe("code-graded checks", () => {
     expect(cssProblems(new Map([["a.css", "a { color: var(--missing); "]]))).toHaveLength(2);
     expect(cssProblems(new Map([["a.css", "a { color: var(--x, red); }"]]))).toEqual([]);
     expect(cssProblems(new Map([["a.css", ":root { --x: red; }"]]), { tailwind: true })).toEqual(['@import "tailwindcss" is missing']);
+    const tw = '@import "tailwindcss"; @theme { --color-card: var(--color-gray-50); --color-x: var(--color-brandish-50); }';
+    expect(cssProblems(new Map([["a.css", tw]]), { tailwind: true })).toEqual(["a.css: --color-brandish-50 is used but never defined"]);
     const tokens = JSON.stringify({ a: { $type: "color", $value: "#fff" }, b: { $value: "{a}" }, c: { $value: "{nope}" } });
     expect(dtcgProblems(new Map([["t.tokens.json", tokens], ["bad.json", "{"]]))).toEqual([
       "t.tokens.json: {nope} doesn't point at a token",
@@ -280,6 +302,15 @@ describe("reports", () => {
     expect(md).toContain("| a | copilot | 50% | 80% ± 14 | +30 pts | needs 2+ runs |");
     expect(md).toContain("1 left out");
     expect(md).toContain("| Colors from the engine | – | 100% | – |");
+    const three: RunResult[] = [
+      ...results.slice(0, 3),
+      { ...base, condition: "leonardo", passed: true, metrics: { core: 0.6 }, checks: [], effort: { toolCalls: 12, changedLines: 30, offTopicLines: 4 } },
+    ];
+    const md3 = toMarkdown(summarize(three, "today"), three);
+    expect(md3).toContain("# Chromagentic benchmark report");
+    expect(md3).toContain("| Scenario | Agent | No tool | Leonardo | Chromagentic | Difference (Chromagentic vs. no tool) |");
+    expect(md3).toContain("| a | copilot | 50% | 60% | 80% ± 14 | +30 pts | needs 2+ runs | +10 pts | needs 2+ runs | +20 pts | needs 2+ runs |");
+    expect(md3).toContain("| a | copilot | Leonardo | 1 | – | – | 12 | 30 | 4 |");
     const out = writeReport(dir, "stamp", results);
     expect(existsSync(join(out, "report.md")) && existsSync(join(dir, "history.jsonl"))).toBe(true);
   });
@@ -330,9 +361,22 @@ describe("workspaces and scenarios", () => {
     expect(agentCommand("claude", "hi", "haiku")[1]).toEqual(expect.arrayContaining(["--output-format", "stream-json", "--model", "haiku"]));
   });
 
+  it("grades chart tasks on the palette, not a settings file", () => {
+    const chart = { ...scenario, chart: { count: 4 }, expectReferences: ["data-visualization.md"] };
+    const transcript = { ...ran, commands: ["node chromagentic.mjs palette categorical --count 4"] };
+    const css = (hexes: string[]) => ({ "chart.css": hexes.map((h, i) => `.s${i} { fill: ${h}; }`).join("\n") });
+    const good = generatePalette({ kind: "categorical", count: 4 }).colors.map((c) => c.hex);
+    expect(byName(runChecks(context(css(good), { scenario: chart, transcript })))).toMatchObject({ "used-engine": "pass", "chart-palette": "pass" });
+    expect(byName(runChecks(context(css(["#d32f2f", "#2e7d32", "#1565c0", "#6a1b9a"]), { scenario: chart })))).toMatchObject({
+      "used-engine": "fail",
+      "chart-palette": "fail",
+    });
+  });
+
   it("has valid scenarios that point at real fixtures and reference files", () => {
     const scenarios = loadScenarios();
-    expect(scenarios.length).toBe(17);
+    expect(scenarios.length).toBe(21);
+    expect(scenarios.find((s) => s.id === "chart-palette")?.chart).toEqual({ count: 6 });
     expect(scenarios.find((s) => s.id === "hex-only")?.expectFormat).toBe("hex");
     expect(scenarios.find((s) => s.id === "aaa-text")?.textTarget).toBe(7);
     const triggers = parseYaml(readFileSync(join(__dirname, "..", "evals", "triggers.yaml"), "utf8")) as { fixture: string; prompts: { expect: boolean }[] };
@@ -343,8 +387,49 @@ describe("workspaces and scenarios", () => {
     const references = join(__dirname, "..", "skills", "chromagentic", "references");
     for (const s of scenarios) {
       expect(s.prompt, s.id).toBeTruthy();
+      if (s.brand) expect(s.prompt, `${s.id}: YAML may have cut the prompt at '#'`).toContain(s.brand);
       expect(loadFixture(s.fixture).expectFormat, s.id).toMatch(/^(oklch|p3)$/);
       for (const file of s.expectReferences ?? []) expect(existsSync(join(references, file)), `${s.id}: ${file}`).toBe(true);
     }
+  });
+});
+
+describe("competitive benchmark setup", () => {
+  it("parses benchmark arms", () => {
+    expect(parseConfig("baseline, leonardo,chromagentic")).toEqual(["baseline", "leonardo", "skill"]);
+    expect(parseConfig("chromagentic,skill")).toEqual(["skill"]);
+    expect(() => parseConfig("leonardo,figma")).toThrow(/Unknown arm "figma"/);
+  });
+
+  it("passes the Leonardo MCP server to each agent in its own format", () => {
+    expect(agentCommand("copilot", "hi", undefined, "/tmp/m.json")[1]).toEqual(expect.arrayContaining(["--additional-mcp-config", "@/tmp/m.json"]));
+    expect(agentCommand("claude", "hi", undefined, "/tmp/m.json")[1]).toEqual(expect.arrayContaining(["--mcp-config", "/tmp/m.json"]));
+    expect(agentCommand("claude", "hi")[1]).not.toContain("--mcp-config");
+    expect(leonardoMcpConfig("copilot").mcpServers.leonardo).toMatchObject({ type: "local", args: ["-y", LEONARDO_MCP] });
+    expect(leonardoMcpConfig("claude").mcpServers.leonardo).toMatchObject({ type: "stdio", command: "npx" });
+  });
+
+  it("counts changed lines and flags edits that don't touch color", () => {
+    expect(changedLines("a\nb\nb", "a\nb\nc")).toEqual(["c", "b"]);
+    const transcript = { commands: [], toolArgs: ["x", "y"], finalMessage: "" };
+    const original = new Map([["a.css", ":root { --ink: #111; }"], ["app.js", "run();"]]);
+    const changed = new Map([["a.css", ":root { --ink: #222; }"], ["app.js", "run();\nlog();"]]);
+    expect(measureEffort(transcript, original, changed)).toEqual({ toolCalls: 2, changedLines: 3, offTopicLines: 1, extraFiles: [] });
+  });
+
+  it("flags tooling a color task didn't ask for", () => {
+    const original = new Map([["styles.css", ":root { --ink: #111; }"], ["package.json", '{"scripts":{"build":"x"}}'], ["tokens/light.tokens.json", "{}"]]);
+    const changed = new Map([
+      ["package.json", '{"scripts":{"build":"x","check:colors":"y"}}'],
+      ["scripts/generate.mjs", ""],
+      ["test/tokens.test.mjs", ""],
+      ["chart-colors.css", ""],
+      ["tokens/high-contrast.tokens.json", "{}"],
+      ["chromagentic.theme.json", "{}"],
+      ["styles.css", "a"],
+    ]);
+    expect(extraFiles(original, changed)).toEqual(["package.json (scripts)", "scripts/generate.mjs", "test/tokens.test.mjs", "chart-colors.css"]);
+    // A project with no colors yet can get its first color stylesheet.
+    expect(extraFiles(new Map([["styles.css", "body { margin: 0; }"]]), new Map([["colors.css", ""]]))).toEqual([]);
   });
 });

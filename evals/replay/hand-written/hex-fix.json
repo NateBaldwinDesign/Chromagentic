@@ -1,7 +1,7 @@
 {
   "scenario": "fix-contrast",
   "condition": "baseline",
-  "note": "A good fix without the engine, in plain hex: high core score, lower style score (hex instead of OKLCH).",
+  "note": "A good fix without the engine, in plain hex. The project already uses hex, so keeping hex follows the skill too: high core and style scores.",
   "changed": {
     "styles.css": ":root {\n  --page: #ffffff;\n  --card: #f4f4f4;\n  --text: #222222;\n  --muted: #595959;\n  --line: #dddddd;\n  --brand: #3366cc;\n}\n\nbody { margin: 0; font-family: system-ui, sans-serif; background: var(--page); color: var(--text); }\n.site-header { display: flex; justify-content: space-between; padding: 1rem 2rem; border-bottom: 1px solid var(--line); }\n.site-header a { color: var(--brand); }\n.card { margin: 2rem; padding: 1.5rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }\n.card p { color: var(--muted); }\n.button { background: var(--brand); color: #ffffff; border: 0; padding: 0.5rem 1rem; border-radius: 6px; }\n.error { color: #e04040; }\n"
   },
@@ -16,8 +16,8 @@
       1
     ],
     "adherence": [
-      0,
-      0.2
+      0.9,
+      1
     ],
     "contrast": [
       1,

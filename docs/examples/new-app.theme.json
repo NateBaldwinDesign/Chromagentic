@@ -1,0 +1,9 @@
+{
+  "$schema": "../../skills/chromagentic/assets/theme.schema.json",
+  "colors": { "gray": "#6b7280", "brand": "#7c3aed" },
+  "needs": {
+    "gray": ["body-text", 4.5, "control-outline", "divider"],
+    "brand": [{ "use": "solid-fill", "states": ["hover", "active"] }, "focus-indicator"]
+  },
+  "status": true
+}

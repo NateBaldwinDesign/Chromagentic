@@ -13,8 +13,10 @@ prompts:
   - { expect: true, prompt: "Add a high contrast theme for people with low vision." }
   - { expect: true, prompt: "Pick error, warning, and success colors that work for color-blind users." }
   - { expect: true, prompt: "Let users choose their own accent color." }
+  - { expect: true, prompt: "Pick colors for the bars in a sales chart." }
+  - { expect: true, prompt: "Is #8a8a8a on white readable enough for body text?" }
+  - { expect: true, prompt: "Make the link color a little darker so it stands out." }
   # Should not load the skill
-  - { expect: false, prompt: "Pick colors for the bars in a sales chart." }
   - { expect: false, prompt: "Convert our logo colors to CMYK for the print shop." }
   - { expect: false, prompt: "Remove the red-eye from this photo." }
   - { expect: false, prompt: "Add a sign-up form with an email field to this page." }
@@ -24,3 +26,4 @@ prompts:
   - { expect: false, prompt: "Add alt text to the images on this page." }
   - { expect: false, prompt: "Explain what the CSS :has() selector does." }
   - { expect: false, prompt: "Rename the .card class to .panel everywhere." }
+  - { expect: false, prompt: "Add a loading spinner while the data is fetched." }

@@ -1,4 +1,4 @@
-import { outputColorCss, type LinearRgb } from "../math/colorMath";
+import { contrastRatio, luminance, outputColorCss, type LinearRgb } from "../math/colorMath";
 import type { ColorOutputSettings, ColorFormat, ColorGamut } from "../math/outputSettings";
 import { measureOutputContrast, parsedOutputLinear } from "../math/outputContrast";
 import type { ContrastFormula } from "../math/contrast";
@@ -11,7 +11,7 @@ import {
   polarityContext,
 } from "../modes/polarity";
 import { buildScaleData } from "../scales/scaleData";
-import { generateColors } from "../scales/colorAtContrast";
+import { generateColors, pickGenerated } from "../scales/colorAtContrast";
 import { apcaPrefersDark, generateApcaColor } from "../scales/apcaGeneration";
 import { resolvedBackgroundLinear, surfaceLinear } from "./surfaceGeneration";
 import { BASE_SURFACE, normalizeConfig, type NormalizedConfig, type NormalizedMode, type ThemeConfig } from "./config";
@@ -19,6 +19,8 @@ import type { ColorScale, ColorSystemDocument, Surface } from "../engineTypes";
 import { colorValue, describeTarget, round, SAFETY, strengthenHex, type ColorValue, type RoleValue } from "./values";
 import { generateRoles, type RoleAdjustment } from "./roleGeneration";
 import type { CvdReport } from "./feedbackHues";
+import { placeNeeds, renameInText, type NeedsResult } from "./needs";
+import { modeMinimum } from "./roles";
 
 export type { ColorValue, RoleValue } from "./values";
 export type { RoleAdjustment } from "./roleGeneration";
@@ -53,9 +55,11 @@ export interface Theme {
   notes: string[];
   /** The same warnings and notes with a stable code, the mode, and the roles or steps involved, for scripts and CI. */
   issues: ThemeIssue[];
+  /** Present when colors were generated for `needs`: the grid step and usage notes for every output color. */
+  needs?: NeedsResult;
 }
 
-export type ThemeIssueCode = "target-missed" | "feedback-too-similar" | "reference-below-minimum" | "hex-below-minimum" | "maxed-out";
+export type ThemeIssueCode = "target-missed" | "feedback-too-similar" | "reference-below-minimum" | "hex-below-minimum" | "maxed-out" | "subtle-fill";
 
 export interface ThemeIssue {
   level: "warning" | "note";
@@ -95,6 +99,7 @@ function engineDocument(n: NormalizedConfig, mode: NormalizedMode, output: Color
       contrastReference: "light",
       polarityCompensation: mode.polarityCompensation,
       contrastMultiplier: mode.contrastMultiplier,
+      ...n.blend,
     },
   };
   // Polarity compensation first, then the contrast multiplier (as in Spectrum Studio).
@@ -105,6 +110,9 @@ function engineDocument(n: NormalizedConfig, mode: NormalizedMode, output: Color
       : (value: number) => multiplyContrast(effectiveContrast({ value }, context), mode.contrastMultiplier);
   return { document: applyContrastMultiplier(applyPolarityCompensation(document)), adjust };
 }
+
+/** Surfaces closer than this to the page (WCAG ratio) carry the same text and borders, so role minimums hold on them. */
+const NEAR_SURFACE = 1.5;
 
 /**
  * Generates a complete color system (scales, surfaces, and roles) for every mode.
@@ -159,7 +167,7 @@ export function generateTheme(config: ThemeConfig): Theme {
           const target = document.contrasts[index].value;
           // Aim a hair above the target so tiny differences between contrast checkers never flip a pass to a fail.
           const aim = Math.min(21, target * SAFETY);
-          const generated = generateColors(data, background, aim).opaque;
+          const generated = pickGenerated(generateColors(data, background, aim, n.blend), n.blend);
           value = colorValue(generated.css, generated.measuredContrast, target);
         }
         const isEndpoint = value.oklch[1] === 0 && (value.oklch[0] >= 0.9999 || value.oklch[0] <= 0.0001);
@@ -176,6 +184,7 @@ export function generateTheme(config: ThemeConfig): Theme {
     const surfaceValues: ThemeMode["surfaces"] = {};
     let parent: LinearRgb | undefined;
     let parentCss = backgroundCss;
+    const nearSurfaces: LinearRgb[] = [];
     for (const surface of document.surfaces) {
       const linear = surfaceLinear(surface, document, parent);
       const css = outputColorCss(linear, output);
@@ -185,6 +194,8 @@ export function generateTheme(config: ThemeConfig): Theme {
       // Surfaces are always measured with WCAG 2 ratios.
       if (value.capped) missed.push(`surface.${surface.name} (wanted ${round(target, 2)}:1, got ${value.contrast}:1)`);
       surfaceValues[surface.name] = value;
+      if (!surface.base && contrastRatio(luminance(linear, gamut), luminance(background, gamut)) < NEAR_SURFACE)
+        nearSurfaces.push(linear);
       parent = linear;
       parentCss = css;
     }
@@ -207,12 +218,23 @@ export function generateTheme(config: ThemeConfig): Theme {
         adjust,
         darkest,
         spacing: n.spacing,
+        blend: n.blend,
+        surfaces: nearSurfaces,
+        lowContrast: mode.contrastMultiplier < 1,
       });
       for (const item of generated.missed) {
         missedNames.push(item.role);
         missed.push(`${item.role} (needs at least ${describeTarget(n.formula, item.target)}, got ${describeTarget(n.formula, item.contrast)})`);
       }
       for (const item of generated.adjustments) adjustments.push({ mode: mode.name, ...item });
+      if (generated.subtleFills)
+        report(
+          "note",
+          "subtle-fill",
+          mode.name,
+          generated.subtleFills,
+          `In "${mode.name}" mode, ${generated.subtleFills.join(", ")} ${generated.subtleFills.length === 1 ? "uses" : "use"} a subtle fill with ${luminance(background) > 0.18 ? "dark" : "light"} text, because softening the text on the full-strength fill would make it hard to read.`,
+        );
       const cvd = generated.feedback;
       if (cvd && !cvd.pass && cvd.worst)
         report(
@@ -238,7 +260,7 @@ export function generateTheme(config: ThemeConfig): Theme {
         roles[name] = { ...source, ref: role.ref };
         continue;
       }
-      const minimum = Math.min(maxContrast, Math.max(role.floor, adjust(role.floor)));
+      const minimum = Math.min(maxContrast, modeMinimum(role.kind, role.floor, n.formula, adjust, mode.contrastMultiplier < 1));
       roles[name] = { ...source, ref: role.ref, minimum: round(minimum, 4) };
       if (source.contrast + 1e-6 < minimum) {
         weakRefNames.add(name);
@@ -335,16 +357,34 @@ export function generateTheme(config: ThemeConfig): Theme {
     };
   }
 
+  let needs: NeedsResult | undefined;
+  let steps = n.outputSteps;
+  if (Object.keys(n.needs).length > 0) {
+    const placed = placeNeeds(modes, n.defaultMode, n.needs, (name) => n.roles[name]?.base, n.formula, adjustments.filter((a) => a.mode === n.defaultMode));
+    needs = { step: placed.step, colors: placed.colors };
+    const fix = (text: string) => renameInText(text, placed.rename);
+    warnings.splice(0, warnings.length, ...warnings.map(fix));
+    notes.splice(0, notes.length, ...notes.map(fix));
+    for (const issue of issues) {
+      issue.message = fix(issue.message);
+      issue.colors = issue.colors.map((c) => placed.rename.get(c)?.replace(/ \(.*$/, "") ?? c);
+    }
+    for (const item of adjustments) item.role = placed.rename.get(item.role)?.replace(/ \(.*$/, "") ?? item.role;
+    const positions = new Set([...steps, ...Object.values(placed.colors).map((c) => c.position).filter((p) => !p.startsWith("on-"))]);
+    steps = [...positions].sort((a, b) => Number(a) - Number(b));
+  }
   return {
     formula: n.formula,
     gamut,
     format: n.format,
     defaultMode: n.defaultMode,
-    steps: n.outputSteps,
+    steps,
     modes,
     adjustments,
     warnings,
     notes,
     issues,
+    ...(needs && { needs }),
   };
 }
+
