@@ -17,11 +17,17 @@ Versions follow [semantic versioning](https://semver.org). From 1.0, what counts
 - CI runs on Ubuntu, macOS and Windows, audits runtime dependencies, and Dependabot proposes updates.
 - New [upgrade guide](docs/UPGRADING.md) and [troubleshooting page](docs/TROUBLESHOOTING.md).
 
+**Skill guidance**
+- New themes get a recommended page background (OKLCH lightness): light modes at 0.98–1 and dark modes around 0.10–0.25, unless the user asks otherwise. The built-in defaults (1 and 0.15) already fit.
+
 **Reading design systems** (from testing against Spectrum, Material 3 and Radix)
 - The page background is found under more names: `background-base-color`, `surface`, `md-sys-color-surface`, or a neutral scale's step 1 (`gray-1`). `analyze`, `check-pairs` and `--into` share one list, so dark `--into` files get the right page.
 - CSS classes like `.light-high-contrast` are now modes of their own instead of overwriting `.light`; `.dark-theme` counts as dark.
 - JSON with one colors object per mode (Material Theme Builder's `schemes`) and token lists (Spectrum's arrays, with links followed for each color scheme) can be read.
 - `--into` fills token lists by name and color scheme, and stops with a clear message when nothing in the file could be filled instead of writing unchanged copies.
+- Colors that sit on another color (`md-sys-color-on-primary`, `onPrimary`) are paired with that color instead of the page. `convert` keeps them as on-colors, so `--into` fills them with a readable color in every new mode instead of leaving them unchanged.
+- An on-color in your settings can now sit on a fixed step (a reference role such as `"primary": "brand.600"`), not only on a generated role.
+- `--background` accepts a color's name however it's written: `color.surface.page`, `surfacePage`, or just the end (`page`). A name that matches nothing (and isn't a color) gets a clear message with close names.
 
 **Text levels** **(color output changes)**
 - Named roles: `text` now uses the "strong" level (≈7.5:1 on every surface, about 11:1 on a white page instead of 15–16:1). Only `text-primary` and `text-strongest` use the strongest level. To keep the old look, set `"text": { "tier": "strongest" }`.

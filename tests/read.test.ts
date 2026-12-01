@@ -79,6 +79,17 @@ describe("reading an existing project's colors", () => {
     expect(analyze({ source, background: "#ffffff" }).output.modes.default.colors).toHaveLength(2);
   });
 
+  it("finds the background you name in a JSON file however you write the name", () => {
+    const source = JSON.stringify({ color: { surface: { page: "#ffffff" }, text: { default: "#222222" } } });
+    const page = (background: string) => analyze({ source, background }).output.modes.default.background.name;
+    expect(page("color-surface-page")).toBe("color-surface-page");
+    expect(page("color.surface.page")).toBe("color-surface-page");
+    expect(page("surfacePage")).toBe("color-surface-page");
+    expect(page("page")).toBe("color-surface-page");
+    expect(analyze({ source, background: "#fafafa" }).output.modes.default.background.color).toBe("#fafafa");
+    expect(() => analyze({ source, background: "surface-paper" })).toThrow(/No color in "default" is named "surface-paper".*isn't a CSS color/);
+  });
+
   it("finds the page background under the names design systems use", () => {
     const page = (source: string) => Object.values(analyze({ source }).output.modes)[0].background.name;
     expect(page(":root { --background-base-color: #fff; --background-layer-1-color: #f8f8f8; --text: #222; }")).toBe("background-base-color");

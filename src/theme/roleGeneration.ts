@@ -37,6 +37,8 @@ export interface RoleContext {
   surfaces?: LinearRgb[];
   /** True in low-contrast modes (contrast multiplier below 1): minimums scale down to LOW_CONTRAST_FLOORS. */
   lowContrast?: boolean;
+  /** Reference roles that on-colors sit on, already resolved for this mode. */
+  references?: Record<string, Swatch>;
 }
 
 export interface RoleAdjustment {
@@ -318,7 +320,7 @@ export function generateRoles(roles: NormalizedRole[], ctx: RoleContext): RoleRe
   }
 
   const values: Record<string, RoleValue> = {};
-  const swatches: Record<string, Swatch> = {};
+  const swatches: Record<string, Swatch> = { ...ctx.references };
   const adjustments: RoleAdjustment[] = [];
   const missed: RoleResult["missed"] = [];
   for (const role of generated) {

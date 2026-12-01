@@ -84,6 +84,22 @@ describe("fillTemplate", () => {
     expect(() => fillTemplate(JSON.stringify([list[3]]), "aliases.json", theme, { modes: ["dark"] })).toThrow(/None of the list's colors could be filled/);
   });
 
+  it("fills on-colors so they read on their color in every new mode", async () => {
+    const { generateTheme } = await import("../src/theme/generateTheme");
+    const { contrast } = await import("../src/math/contrast");
+    const colors = { "md-sys-color-surface": "#fef7ff", "md-sys-color-on-surface": "#1d1b20", "md-sys-color-primary": "#6750a4", "md-sys-color-on-primary": "#ffffff" };
+    const converted = convertTheme({ from: { name: "light", background: "md-sys-color-surface", colors }, to: "dark" });
+    expect(converted.skipped).toEqual([]);
+    expect(converted.config.roles!["md-sys-color-on-primary"]).toEqual({ kind: "on" });
+    const config = { ...converted.config, modes: { ...converted.config.modes, "dark-high-contrast": { backgroundLightness: 0.15, contrastMultiplier: 1.5 } } };
+    const { files, unmatched } = fillTemplate(JSON.stringify(colors), "light.json", generateTheme(config), { modes: ["dark", "dark-high-contrast"] });
+    expect(unmatched).toEqual([]);
+    for (const file of files) {
+      const out = JSON.parse(file.text);
+      expect(contrast(out["md-sys-color-on-primary"], out["md-sys-color-primary"], "wcag2")).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("refuses CSS and unknown modes with a clear message", async () => {
     const { generateTheme } = await import("../src/theme/generateTheme");
     const theme = generateTheme(settings());

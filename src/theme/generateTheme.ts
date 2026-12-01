@@ -221,6 +221,15 @@ export function generateTheme(config: ThemeConfig): Theme {
         blend: n.blend,
         surfaces: nearSurfaces,
         lowContrast: mode.contrastMultiplier < 1,
+        references: Object.fromEntries(
+          generatedRoles
+            .filter((r) => r.kind === "on" && n.roles[r.pair!]?.ref)
+            .map((r) => {
+              const [group, item] = n.roles[r.pair!].ref!.split(".");
+              const source = group === "surface" ? surfaceValues[item] : scaleValues[group][item];
+              return [r.pair!, { css: source.css, linear: parsedOutputLinear(source.css, gamut), contrast: source.contrast }];
+            }),
+        ),
       });
       for (const item of generated.missed) {
         missedNames.push(item.role);

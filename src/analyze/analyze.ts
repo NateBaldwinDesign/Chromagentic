@@ -73,7 +73,14 @@ const FLAT_LIGHTNESS = 0.04;
 const HUE_DRIFT = 15;
 const CHROMATIC = 0.04;
 
-const strip = (name: string) => name.replace(/^-+/, "").replace(/^color-/i, "");
+/** Drops a leading "--" or "color-" and splits camelCase ("onPrimary" → "on-Primary"). */
+const strip = (name: string) =>
+  name
+    .replace(/^-+/, "")
+    .replace(/^color-/i, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+/** The name of the color an on-color sits on: "md-sys-color-on-primary" → "md-sys-color-primary". */
+const withoutOn = (name: string) => name.replace(/(^|-)on-/, "$1");
 
 export function oklchOf(color: string): [number, number, number] {
   const [l, c, h] = new Color(color).to("oklch").coords.map((v) => Number(v) || 0);
@@ -84,9 +91,10 @@ export function oklchOf(color: string): [number, number, number] {
 export function guessKind(name: string, names: Set<string>): { kind: RoleKind; on?: string } {
   const plain = strip(name).toLowerCase();
   const pair = pairOf(plain);
-  if (pair) return { kind: "on", on: [...names].find((n) => strip(n).toLowerCase() === pair) };
+  const named = (wanted: string[]) => wanted.map((w) => [...names].find((n) => strip(n).toLowerCase() === w)).find(Boolean);
+  if (pair) return { kind: "on", on: named([pair, withoutOn(plain)]) };
   const suffix = ON_SUFFIX.exec(plain);
-  const base = suffix && [...names].find((n) => strip(n).toLowerCase() === suffix[1]);
+  const base = suffix && named([suffix[1]]);
   if (base) return { kind: "on", on: base };
   if (FEEDBACK_NAMES.includes(plain)) return { kind: "feedback" };
   const kind = inferKind(plain);
@@ -132,7 +140,9 @@ function analyzeMode(mode: string, input: AnalyzeModeInput, formula: ContrastFor
     const { color, oklch } = readColor(name, values[name]);
     const guess = guessKind(name, names);
     const kind = (typeof value === "object" && value.kind) || guess.kind;
-    const on = (typeof value === "object" && value.on) || guess.on;
+    const given = (typeof value === "object" && value.on) || guess.on;
+    // Sitting on the page background is the same as sitting on "background".
+    const on = given !== undefined && given === background.name ? "background" : given;
     if (on !== undefined && !(on in values) && on !== "background")
       throw new AnalyzeError(`"${name}" sits on "${on}", which isn't one of the colors in mode "${mode}".`);
     const under = on && on !== "background" ? values[on] : background.color;
@@ -260,14 +270,24 @@ export function settingsFromMode(analyzed: AnalyzedMode, modeName: string, formu
     used.add(name);
     return name;
   };
-  const kept = analyzed.colors.filter((c) => {
-    if (c.on !== "background") {
-      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
-      return false;
-    }
-    return true;
-  });
+  const kept = analyzed.colors.filter((c) => c.on === "background");
   for (const c of kept) roleNames[c.name] = unique(toName(c.name));
+  // Colors on another color (text on a button) become on-colors, picked to read on that color in every mode.
+  const onRoles: Record<string, string> = {};
+  const keptRoles = new Set(Object.values(roleNames));
+  for (const c of analyzed.colors) {
+    if (c.on === "background") continue;
+    const name = toName(c.name);
+    const pair = pairOf(name);
+    // Matches how the engine pairs them: the name after "on-", or else the full name without "on-".
+    const sitsOn = pair && !keptRoles.has(pair) && keptRoles.has(withoutOn(name)) ? withoutOn(name) : pair;
+    if (!roleNames[c.on] || used.has(name) || sitsOn !== roleNames[c.on]) {
+      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
+      continue;
+    }
+    roleNames[c.name] = unique(name);
+    onRoles[roleNames[c.name]] = c.name;
+  }
 
   const neutralKeys = [analyzed.background, ...kept.filter((c) => c.oklch[1] < CHROMATIC)]
     .sort((a, b) => b.oklch[0] - a.oklch[0])
@@ -293,6 +313,7 @@ export function settingsFromMode(analyzed: AnalyzedMode, modeName: string, formu
     steps[role] = Math.max(minStep, c.contrast);
     roles[role] = { ref: `${scaleOf[c.name]}.${role}`, kind: c.kind === "on" ? "text" : c.kind };
   }
+  for (const role of Object.keys(onRoles)) roles[role] = { kind: "on" };
   for (const role of STEP_DEFAULT_ROLES) if (!(role in roles)) roles[role] = null;
   const dark = analyzed.background.oklch[0] < 0.5;
   const config: ThemeConfig = {

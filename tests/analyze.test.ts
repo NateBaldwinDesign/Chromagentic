@@ -68,6 +68,11 @@ describe("analyzeColors", () => {
     });
     expect(modes.light.colors.find((c) => c.name === "label")).toMatchObject({ kind: "on", on: "brand" });
   });
+
+  it("pairs on-colors with the color they sit on, in prefixed and camelCase names", () => {
+    expect(guessKind("md-sys-color-on-primary", new Set(["md-sys-color-primary", "md-sys-color-on-primary"]))).toEqual({ kind: "on", on: "md-sys-color-primary" });
+    expect(guessKind("onPrimary", new Set(["primary", "onPrimary"]))).toEqual({ kind: "on", on: "primary" });
+  });
 });
 
 describe("convertTheme", () => {

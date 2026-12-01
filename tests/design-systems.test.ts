@@ -11,7 +11,7 @@ describe("design system tests", () => {
     expect(by["Adobe Spectrum 2"].read.readsWith).toBe("files joined");
     expect(by["Material 3 (baseline seed)"].read.readsAsShipped).toBe(true);
     expect(by["Adobe Spectrum 2"].read.guessedRight).toBeGreaterThanOrEqual(32);
-    expect(by["Material 3 (baseline seed)"].read.guessedRight).toBeGreaterThanOrEqual(16);
+    expect(by["Material 3 (baseline seed)"].read.guessedRight).toBeGreaterThanOrEqual(23);
   });
 
   it("recreates at least as many roles as when first recorded", () => {
@@ -27,7 +27,8 @@ describe("design system tests", () => {
     }
     // The page background is found in every system, so the dark files no longer keep the light page.
     expect(by["Adobe Spectrum 2"].into.belowMinimum).toBeLessThanOrEqual(2);
-    expect(by["Material 3 (baseline seed)"].into.belowMinimum).toBeLessThanOrEqual(10);
+    expect(by["Material 3 (baseline seed)"].into.belowMinimum).toBeLessThanOrEqual(1);
+    expect(by["Material 3 (baseline seed)"].into.unmatched).toBeLessThanOrEqual(4);
     expect(by["Radix Colors"].into.belowMinimum).toBeLessThanOrEqual(9);
   });
 });

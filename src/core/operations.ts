@@ -13,6 +13,7 @@ import { checkCvd, MIN_FEEDBACK_DELTA_E } from "../theme/feedbackHues";
 import { AnalyzeError, analyzeColors, type AnalyzeInput, type AnalyzeOutput, type Finding } from "../analyze/analyze";
 import { convertTheme, VISIBLE_DRIFT, type ConvertInput, type ConvertOutput } from "../analyze/convert";
 import { readProjectColors } from "../analyze/read";
+import Color from "../math/color";
 import { findBackgroundName } from "../analyze/background";
 import { generatePalette, PALETTE_KINDS, PaletteError, type PaletteInput, type PaletteOutput } from "../palettes/palette";
 import { minimumFor, NEED_USES, safeFor } from "../theme/needs";
@@ -222,10 +223,47 @@ export interface ProjectSource {
   background?: string;
 }
 
+const isCssColor = (value: string) => {
+  try {
+    new Color(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const nameKey = (name: string) =>
+  name
+    .replace(/^-+/, "")
+    .replace(/[./_\s]+/g, "-")
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .toLowerCase();
+
+/**
+ * Finds the color "--background" names: the exact name, or the same name written another way
+ * ("color.surface.page", "surfacePage", or just the end, like "page" for "color-surface-page").
+ * Anything else must be a CSS color.
+ */
+function backgroundName(given: string, names: string[], mode: string): string {
+  const trimmed = given.replace(/^--/, "");
+  if (names.includes(trimmed)) return trimmed;
+  const wanted = nameKey(trimmed);
+  const same = names.filter((n) => nameKey(n) === wanted);
+  const ending = names.filter((n) => nameKey(n).endsWith(`-${wanted}`));
+  const found = same.length > 0 ? same : ending;
+  if (found.length === 1) return found[0];
+  if (found.length > 1) throw new OperationError(`More than one color in "${mode}" matches background "${given}": ${found.slice(0, 5).join(", ")}. Give the full name.`);
+  if (isCssColor(trimmed)) return trimmed;
+  const close = names.filter((n) => nameKey(n).includes(wanted)).slice(0, 5);
+  throw new OperationError(
+    `No color in "${mode}" is named "${given}", and it isn't a CSS color.${close.length ? ` Did you mean ${close.join(", ")}?` : ` Some names: ${names.slice(0, 5).join(", ")}.`}`,
+  );
+}
+
 function readSource(input: ProjectSource): { modes: AnalyzeInput["modes"]; issues: Issue[] } {
   if (input.kind !== undefined && input.kind !== "css" && input.kind !== "json") throw new OperationError('kind must be "css" or "json".');
   const { modes, skipped } = analyzeErrors(() => readProjectColors(input.source!, input.kind));
-  if (input.background !== undefined) for (const mode of Object.values(modes)) mode.background = input.background.replace(/^--/, "");
+  if (input.background !== undefined)
+    for (const [name, mode] of Object.entries(modes)) mode.background = backgroundName(input.background, Object.keys(mode.colors), name);
   const issues: Issue[] = skipped.length
     ? [{ level: "note", code: "skipped", colors: skipped, message: `Left out ${skipped.length === 1 ? "1 variable that isn't a plain color" : `${skipped.length} variables that aren't plain colors`} (such as color-mix() or currentColor).` }]
     : [];

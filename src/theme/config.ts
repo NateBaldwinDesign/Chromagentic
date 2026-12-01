@@ -630,9 +630,14 @@ function normalizeRoles(problems: Problems, config: ThemeConfig, inputs: RoleInp
   }
   spreadTiers(normalized, specs, formula);
   const roles = expandStates(normalized, specs);
-  for (const role of Object.values(roles))
-    if (role.pair && (!roles[role.pair] || roles[role.pair].kind === "on" || roles[role.pair].ref))
-      problems.push(`roles.${role.name} sits on "${role.pair}", which must be a generated role (not a reference or another on-color).`);
+  for (const role of Object.values(roles)) {
+    if (!role.pair) continue;
+    // "md-sys-color-on-primary" sits on "md-sys-color-primary" when there is no role named "primary".
+    const full = role.name.replace(/(^|-)on-/, "$1");
+    if (!roles[role.pair] && roles[full]) role.pair = full;
+    if (!roles[role.pair] || roles[role.pair].kind === "on")
+      problems.push(`roles.${role.name} sits on "${role.pair}", which must be one of your roles (not another on-color).`);
+  }
   return { roles, referencedSteps, needs };
 }
 

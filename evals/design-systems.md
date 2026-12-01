@@ -8,7 +8,7 @@ These show whether the engine reads and matches expert work, not whether teams f
 | System | Reads as shipped | Reads with | Jobs guessed | Recreate (pass / fail / problem) | High contrast in their format |
 |---|---|---|---|---|---|
 | Adobe Spectrum 2 | ❌ | files joined | 32/115 ❌ | 6 / 0 / 0 | ❌ (0 unmatched, 2 below minimum) |
-| Material 3 (baseline seed) | ✅ | as shipped | 16/32 ❌ | 12 / 6 / 1 | ❌ (13 unmatched, 10 below minimum) |
+| Material 3 (baseline seed) | ✅ | as shipped | 23/32 ❌ | 12 / 6 / 1 | ❌ (4 unmatched, 1 below minimum) |
 | Radix Colors | ❌ | – | not scored | 7 / 1 / 0 | ❌ (0 unmatched, 9 below minimum) |
 
 Pass rules: jobs guessed ≥ 80%; accent hue within 5°; surfaces and dividers within 0.2 contrast; other roles must meet their minimum (their level is our own choice) and feedback colors keep at least 60% of the system's colorfulness; high contrast keeps names, nesting and syntax, changes every color, and meets every minimum.
@@ -70,9 +70,9 @@ Answer key: Color roles: https://m3.material.io/styles/color/roles
 - ✅ **`material-theme.css` as shipped:** modes found: `light`, `light-medium-contrast`, `light-high-contrast`, `dark`, `dark-medium-contrast`, `dark-high-contrast`; background: `md-sys-color-background`.
 - ✅ **`material-theme.json` as shipped:** modes found: `light`, `light-medium-contrast`, `light-high-contrast`, `dark`, `dark-medium-contrast`, `dark-high-contrast`; background: `background`.
 
-- **Jobs guessed right** (`light`): 16 of 32 (50%).
-  - on on a color guessed as on ×9: `md-sys-color-on-primary`, `md-sys-color-on-primary-container`, `md-sys-color-on-secondary`, `md-sys-color-on-secondary-container`, …
+- **Jobs guessed right** (`light`): 23 of 32 (72%).
   - tint guessed as accent ×4: `md-sys-color-primary-container`, `md-sys-color-secondary-container`, `md-sys-color-tertiary-container`, `md-sys-color-error-container`
+  - text guessed as on ×2: `md-sys-color-on-surface`, `md-sys-color-on-surface-variant`
   - divider guessed as border ×1: `md-sys-color-outline-variant`
   - accent guessed as tint ×1: `md-sys-color-inverse-surface`
   - accent on a color guessed as accent ×1: `md-sys-color-inverse-primary`
@@ -83,8 +83,8 @@ Answer key: Color roles: https://m3.material.io/styles/color/roles
   - `dark`: 32 of 32 meet their minimum.
   - `dark-medium-contrast`: 32 of 32 meet their minimum.
   - `dark-high-contrast`: 32 of 32 meet their minimum.
-  - Finding `flat-hierarchy` ×5, e.g. "md-sys-color-on-background and md-sys-color-on-surface look almost the same (lightness differs by less than 0.04), so they don't show a clear text hierarchy. Merge them or spread them apart." (light); "md-sys-color-on-surface and md-sys-color-on-surface-variant look almost the same (lightness differs by less than 0.04), so they don't show a clear text hierarchy. Merge them or spread them apart." (light-high-contrast)
-  - Finding `weaker-dark-text` ×14, e.g. "md-sys-color-on-background has less contrast in dark (14.35:1) than in the lighter mode (16.2:1). Light text on dark looks weaker, so it usually needs as much contrast or more." (dark); "md-sys-color-on-surface has less contrast in dark (14.35:1) than in the lighter mode (16.2:1). Light text on dark looks weaker, so it usually needs as much contrast or more." (dark)
+  - Finding `flat-hierarchy` ×2, e.g. "md-sys-color-on-background and md-sys-color-on-surface look almost the same (lightness differs by less than 0.04), so they don't show a clear text hierarchy. Merge them or spread them apart." (light); "md-sys-color-on-background and md-sys-color-on-surface look almost the same (lightness differs by less than 0.04), so they don't show a clear text hierarchy. Merge them or spread them apart." (dark)
+  - Finding `weaker-dark-text` ×12, e.g. "md-sys-color-on-background has less contrast in dark (14.35:1) than in the lighter mode (16.2:1). Light text on dark looks weaker, so it usually needs as much contrast or more." (dark); "md-sys-color-on-surface has less contrast in dark (14.35:1) than in the lighter mode (16.2:1). Light text on dark looks weaker, so it usually needs as much contrast or more." (dark)
 
 ### 2. Recreate
 
@@ -140,10 +140,10 @@ Contrast modes: our contrast multiplier picked by trying 1.0–3.0 and keeping t
 
 - **As shipped** (`material-theme.json`): 2 of 2 files changed; 217 colors left unmatched.
 - **Converted** (the `schemes.light` object from the Theme Builder export, on its own): writes `material-light-light-high-contrast.json` and `material-light-dark-high-contrast.json`.
-  - Same names and nesting: yes. Same color syntax: yes. Colors left unchanged (no match): 13 (`surfaceTint`, `onPrimary`, `onPrimaryContainer`, `onSecondary`, …).
+  - Same names and nesting: yes. Same color syntax: yes. Colors left unchanged (no match): 4 (`surfaceTint`, `shadow`, `scrim`, `inversePrimary`).
   - `material-light-light-high-contrast.json`: 32 of 32 meet their minimum.
-  - vs Material's own `light-high-contrast` (contrast theirs → ours): `on-surface` 19.9 → 19.9, `on-surface-variant` 19.9 → 19.9, `outline-variant` 8.5 → 2.5, `outline` 13.2 → 9.1, `primary` 13.3 → 13.9, `error` 13.3 → 13.2, `surface-container` 1.2 → 1.2.
-  - `material-light-dark-high-contrast.json`: 22 of 32 meet their minimum (below: `md-sys-color-on-primary` 1.31, `md-sys-color-on-primary-container` 1.20, `md-sys-color-on-secondary` 1.30, `md-sys-color-on-secondary-container` 1.21, `md-sys-color-on-tertiary` 1.31, …).
+  - vs Material's own `light-high-contrast` (contrast theirs → ours): `on-surface` 19.9 → 19.9, `on-surface-variant` 19.9 → 19.9, `outline-variant` 8.5 → 2.5, `outline` 13.2 → 9.2, `primary` 13.3 → 13.9, `error` 13.3 → 13.2, `surface-container` 1.2 → 1.2.
+  - `material-light-dark-high-contrast.json`: 31 of 32 meet their minimum (below: `md-sys-color-inverse-primary` 1.70).
   - vs Material's own `dark-high-contrast` (contrast theirs → ours): `on-surface` 18.6 → 18.6, `on-surface-variant` 18.6 → 18.6, `outline-variant` 10.5 → 2.7, `outline` 16.3 → 9.5, `primary` 16.3 → 14.2, `error` 16.3 → 13.9, `surface-container` 1.4 → 1.3.
 
 ## Radix Colors

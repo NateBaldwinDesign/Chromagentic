@@ -19,7 +19,7 @@ The goal in one sentence: an agent with Chromagentic should consistently produce
 | M5 Competitive benchmark | First results published (Copilot); Claude arm and human review pending |
 | M6 New color domains | Done |
 | M7 Agent experience and release | Done |
-| Path to 1.0 | Stage 1 (beta readiness) done; Stage 2 items 4–6 done, 1–3 and 7 open |
+| Path to 1.0 | Stage 1 (beta readiness) done; Stage 2 items 4–6 done, 1–3 and 7 open (engine problems 1–5 fixed) |
 
 **M1 delivered**
 - `src/core/operations.ts`: one shared layer for the CLI and the MCP server. The existing CLI tests pass without changes.
@@ -273,7 +273,7 @@ modules only; Windows and macOS in CI; testing on real design systems is require
      - **Read:** Material reads as shipped (CSS and JSON, all six schemes). Spectrum reads once its three token lists
        are joined into one (the alias file only points into the others); it also finds Spectrum's `wireframe` mode.
        Radix finds `gray-1` as the page, but its wide-gamut (P3) copies replace the regular colors. Jobs guessed right:
-       Spectrum 32/115, Material 16/32 (pass is 80%). Told the right jobs, Spectrum and Material pass nearly every minimum; Spectrum's
+       Spectrum 32/115, Material 23/32 (pass is 80%). Told the right jobs, Spectrum and Material pass nearly every minimum; Spectrum's
        yellow, chartreuse, celery and orange fills are below 3:1 against the page (likely meant for dark text on top).
      - **Recreate:** accent hue within 4° (Material's near-white dark high-contrast primary aside); surfaces close.
        Our main text sits at ≈9–10:1 where all three use ≈14–16:1 (our chosen level). Material's contrast modes raise
@@ -281,7 +281,7 @@ modules only; Windows and macOS in CI; testing on real design systems is require
        gives a dull error red (chroma 0.09 vs 0.19).
      - **High contrast in their own format:** names, nesting and color syntax are kept for all three, and the dark
        files now get the right page. Light high contrast meets nearly every minimum; what's left below is Spectrum's
-       yellow fill, Radix's step 7 and amber, and Material's `on-X` colors (problem 4). Spectrum's alias file as
+       yellow fill, Radix's step 7 and amber, and Material's `inverse-primary`. Spectrum's alias file as
        the template stops with a clear message, since it holds links, not colors.
      - **Engine problems, most important first:**
        1. Fixed: the page background is found under the names design systems use (`background-base-color`,
@@ -290,8 +290,11 @@ modules only; Windows and macOS in CI; testing on real design systems is require
        3. Fixed: JSON with one colors object per mode (Material's `schemes`) and token lists (Spectrum, with links
           followed per color scheme) are read; `--into` fills token lists by name and scheme, and stops with a
           message when nothing could be filled.
-       4. `on-X` colors are read as sitting on the page, not on X (Material's `on-primary`); `--into` leaves them unchanged.
-       5. `--background` with a color name is refused for JSON files.
+       4. Fixed: `on-X` colors (Material's `md-sys-color-on-primary`, camelCase `onPrimary`) are read as sitting on X,
+          and `convert` / `--into` now pick them for every new mode (Material: 13 → 4 colors left unchanged,
+          10 → 1 below minimum).
+       5. Fixed: `--background` takes a color's name however it's written (`color.surface.page`, `surfacePage`, or
+          just `page`), and says when no color has that name.
        6. Feedback colors come out duller than the system's when the brand is muted.
        7. P3 copies in `@supports` replace the regular sRGB values.
 4. Done: files over 5 MB are refused by the CLI and MCP server.

@@ -4796,9 +4796,13 @@ function normalizeRoles(problems, config, inputs) {
   }
   spreadTiers(normalized, specs, formula);
   const roles = expandStates(normalized, specs);
-  for (const role of Object.values(roles))
-    if (role.pair && (!roles[role.pair] || roles[role.pair].kind === "on" || roles[role.pair].ref))
-      problems.push(`roles.${role.name} sits on "${role.pair}", which must be a generated role (not a reference or another on-color).`);
+  for (const role of Object.values(roles)) {
+    if (!role.pair) continue;
+    const full = role.name.replace(/(^|-)on-/, "$1");
+    if (!roles[role.pair] && roles[full]) role.pair = full;
+    if (!roles[role.pair] || roles[role.pair].kind === "on")
+      problems.push(`roles.${role.name} sits on "${role.pair}", which must be one of your roles (not another on-color).`);
+  }
   return { roles, referencedSteps, needs };
 }
 function checkNameCollisions(problems, scales, roles) {
@@ -4988,7 +4992,7 @@ function readTokenList(list2) {
 var IntoError = class extends Error {
 };
 var round = (n2) => Number((Number(n2) || 0).toFixed(4));
-var key = (name) => name.replace(/^-+/, "").replace(/^color-/i, "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+var key = (name) => name.replace(/^-+/, "").replace(/^color-/i, "").replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
 function oklchText(value) {
   if (/^oklch\(/i.test(value.css)) return value.css;
   const [l, c, h] = value.oklch;
@@ -5797,7 +5801,7 @@ function generateRoles(roles, ctx) {
     }
   }
   const values = {};
-  const swatches = {};
+  const swatches = { ...ctx.references };
   const adjustments = [];
   const missed = [];
   for (const role of generated) {
@@ -5955,7 +5959,14 @@ function generateTheme(config) {
         spacing: n2.spacing,
         blend: n2.blend,
         surfaces: nearSurfaces,
-        lowContrast: mode.contrastMultiplier < 1
+        lowContrast: mode.contrastMultiplier < 1,
+        references: Object.fromEntries(
+          generatedRoles.filter((r2) => r2.kind === "on" && n2.roles[r2.pair]?.ref).map((r2) => {
+            const [group, item] = n2.roles[r2.pair].ref.split(".");
+            const source = group === "surface" ? surfaceValues[item] : scaleValues[group][item];
+            return [r2.pair, { css: source.css, linear: parsedOutputLinear(source.css, gamut), contrast: source.contrast }];
+          })
+        )
       });
       for (const item of generated.missed) {
         missedNames.push(item.role);
@@ -6502,7 +6513,8 @@ var ON_SUFFIX = /^(.+)-(ink|fg|foreground|text|contrast|label)$/i;
 var FLAT_LIGHTNESS = 0.04;
 var HUE_DRIFT = 15;
 var CHROMATIC = 0.04;
-var strip = (name) => name.replace(/^-+/, "").replace(/^color-/i, "");
+var strip = (name) => name.replace(/^-+/, "").replace(/^color-/i, "").replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+var withoutOn = (name) => name.replace(/(^|-)on-/, "$1");
 function oklchOf3(color) {
   const [l, c, h] = new Color(color).to("oklch").coords.map((v) => Number(v) || 0);
   return [Number(l.toFixed(4)), Number(c.toFixed(4)), Number(h.toFixed(2))];
@@ -6510,9 +6522,10 @@ function oklchOf3(color) {
 function guessKind(name, names) {
   const plain = strip(name).toLowerCase();
   const pair = pairOf(plain);
-  if (pair) return { kind: "on", on: [...names].find((n2) => strip(n2).toLowerCase() === pair) };
+  const named = (wanted) => wanted.map((w) => [...names].find((n2) => strip(n2).toLowerCase() === w)).find(Boolean);
+  if (pair) return { kind: "on", on: named([pair, withoutOn(plain)]) };
   const suffix = ON_SUFFIX.exec(plain);
-  const base = suffix && [...names].find((n2) => strip(n2).toLowerCase() === suffix[1]);
+  const base = suffix && named([suffix[1]]);
   if (base) return { kind: "on", on: base };
   if (FEEDBACK_NAMES.includes(plain)) return { kind: "feedback" };
   const kind = inferKind(plain);
@@ -6554,7 +6567,8 @@ function analyzeMode(mode, input, formula) {
     const { color, oklch } = readColor(name, values[name]);
     const guess = guessKind(name, names);
     const kind = typeof value === "object" && value.kind || guess.kind;
-    const on = typeof value === "object" && value.on || guess.on;
+    const given = typeof value === "object" && value.on || guess.on;
+    const on = given !== void 0 && given === background.name ? "background" : given;
     if (on !== void 0 && !(on in values) && on !== "background")
       throw new AnalyzeError(`"${name}" sits on "${on}", which isn't one of the colors in mode "${mode}".`);
     const under = on && on !== "background" ? values[on] : background.color;
@@ -6655,14 +6669,22 @@ function settingsFromMode(analyzed, modeName, formula = "wcag2") {
     used.add(name);
     return name;
   };
-  const kept = analyzed.colors.filter((c) => {
-    if (c.on !== "background") {
-      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
-      return false;
-    }
-    return true;
-  });
+  const kept = analyzed.colors.filter((c) => c.on === "background");
   for (const c of kept) roleNames[c.name] = unique(toName(c.name));
+  const onRoles = {};
+  const keptRoles = new Set(Object.values(roleNames));
+  for (const c of analyzed.colors) {
+    if (c.on === "background") continue;
+    const name = toName(c.name);
+    const pair = pairOf(name);
+    const sitsOn = pair && !keptRoles.has(pair) && keptRoles.has(withoutOn(name)) ? withoutOn(name) : pair;
+    if (!roleNames[c.on] || used.has(name) || sitsOn !== roleNames[c.on]) {
+      skipped.push({ name: c.name, reason: `sits on ${c.on}, not the page; measure it with measure-contrast against the new ${c.on}` });
+      continue;
+    }
+    roleNames[c.name] = unique(name);
+    onRoles[roleNames[c.name]] = c.name;
+  }
   const neutralKeys = [analyzed.background, ...kept.filter((c) => c.oklch[1] < CHROMATIC)].sort((a, b2) => b2.oklch[0] - a.oklch[0]).map((c) => c.color).filter((color, i, all) => all.indexOf(color) === i);
   const colors = {};
   const neutral = unique("neutral");
@@ -6684,6 +6706,7 @@ function settingsFromMode(analyzed, modeName, formula = "wcag2") {
     steps[role] = Math.max(minStep, c.contrast);
     roles[role] = { ref: `${scaleOf[c.name]}.${role}`, kind: c.kind === "on" ? "text" : c.kind };
   }
+  for (const role of Object.keys(onRoles)) roles[role] = { kind: "on" };
   for (const role of STEP_DEFAULT_ROLES) if (!(role in roles)) roles[role] = null;
   const dark = analyzed.background.oklch[0] < 0.5;
   const config = {
@@ -7051,10 +7074,35 @@ var analyzeErrors = (fn) => readColors(() => {
   }
 });
 var findingIssues = (findings) => findings.map(({ level, code, mode, colors, message }) => ({ level, code, mode, colors, message }));
+var isCssColor = (value) => {
+  try {
+    new Color(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var nameKey = (name) => name.replace(/^-+/, "").replace(/[./_\s]+/g, "-").replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+function backgroundName(given, names, mode) {
+  const trimmed = given.replace(/^--/, "");
+  if (names.includes(trimmed)) return trimmed;
+  const wanted = nameKey(trimmed);
+  const same = names.filter((n2) => nameKey(n2) === wanted);
+  const ending = names.filter((n2) => nameKey(n2).endsWith(`-${wanted}`));
+  const found = same.length > 0 ? same : ending;
+  if (found.length === 1) return found[0];
+  if (found.length > 1) throw new OperationError(`More than one color in "${mode}" matches background "${given}": ${found.slice(0, 5).join(", ")}. Give the full name.`);
+  if (isCssColor(trimmed)) return trimmed;
+  const close = names.filter((n2) => nameKey(n2).includes(wanted)).slice(0, 5);
+  throw new OperationError(
+    `No color in "${mode}" is named "${given}", and it isn't a CSS color.${close.length ? ` Did you mean ${close.join(", ")}?` : ` Some names: ${names.slice(0, 5).join(", ")}.`}`
+  );
+}
 function readSource(input) {
   if (input.kind !== void 0 && input.kind !== "css" && input.kind !== "json") throw new OperationError('kind must be "css" or "json".');
   const { modes, skipped } = analyzeErrors(() => readProjectColors(input.source, input.kind));
-  if (input.background !== void 0) for (const mode of Object.values(modes)) mode.background = input.background.replace(/^--/, "");
+  if (input.background !== void 0)
+    for (const [name, mode] of Object.entries(modes)) mode.background = backgroundName(input.background, Object.keys(mode.colors), name);
   const issues = skipped.length ? [{ level: "note", code: "skipped", colors: skipped, message: `Left out ${skipped.length === 1 ? "1 variable that isn't a plain color" : `${skipped.length} variables that aren't plain colors`} (such as color-mix() or currentColor).` }] : [];
   return { modes, issues };
 }
